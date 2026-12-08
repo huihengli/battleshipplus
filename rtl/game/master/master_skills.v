@@ -1,0 +1,473 @@
+`timescale 1ns / 1ps
+
+// module: master_skills
+// purpose: atomic hardware executor for Master's 4 global skills:
+//          SHOVE (bounded/collision-free random 1-tile push per player),
+//          FREEZE (50/50 random 1-turn freeze),
+//          RECOVERY (random 1-segment heal on an alive damaged ship per player),
+//          SONAR (random 2x2 scan box + 1-bit presence check per player).
+
+module master_skills (
+    input  wire         clk,
+    input  wire         rst_n,
+
+    input  wire         start,
+    input  wire [2:0]   skill_type,
+
+    // Read-only snapshots from master_state
+    input  wire [71:0]  ships_flat,     // 6 x {col[3:0], row[2:0], dir[1:0], hit_mask[2:0]}
+    input  wire [5:0]   ships_alive,    // [2:0]=P1, [5:3]=P2
+    input  wire [125:0] ships_seg_flat, // 6 x {c0,r0,c1,r1,c2,r2}
+
+    // PRNG inputs from lfsr_prng
+    input  wire         rand_coin,
+    input  wire [1:0]   rand_dir_p1,
+    input  wire [1:0]   rand_dir_p2,
+    input  wire [1:0]   rand_ship_p1,
+    input  wire [1:0]   rand_ship_p2,
+    input  wire [3:0]   rand_sonar_p1_col,
+    input  wire [2:0]   rand_sonar_p1_row,
+    input  wire [3:0]   rand_sonar_p2_col,
+    input  wire [2:0]   rand_sonar_p2_row,
+
+    output wire         busy,
+    output reg          done,
+    output reg  [2:0]   done_skill,
+
+    // SHOVE outputs
+    output reg          p1_shove_ok,
+    output reg  [1:0]   p1_shove_idx,
+    output reg  [3:0]   p1_shove_col,
+    output reg  [2:0]   p1_shove_row,
+    output reg  [1:0]   p1_shove_dir,
+    output reg  [2:0]   p1_shove_hmask,
+
+    output reg          p2_shove_ok,
+    output reg  [1:0]   p2_shove_idx,
+    output reg  [3:0]   p2_shove_col,
+    output reg  [2:0]   p2_shove_row,
+    output reg  [1:0]   p2_shove_dir,
+    output reg  [2:0]   p2_shove_hmask,
+
+    // FREEZE output
+    output reg          frz_target_p2,
+
+    // RECOVERY outputs
+    output reg          p1_rec_ok,
+    output reg  [1:0]   p1_rec_idx,
+    output reg  [3:0]   p1_rec_col,
+    output reg  [2:0]   p1_rec_row,
+    output reg  [1:0]   p1_rec_dir,
+    output reg  [2:0]   p1_rec_new_hmask,
+
+    output reg          p2_rec_ok,
+    output reg  [1:0]   p2_rec_idx,
+    output reg  [3:0]   p2_rec_col,
+    output reg  [2:0]   p2_rec_row,
+    output reg  [1:0]   p2_rec_dir,
+    output reg  [2:0]   p2_rec_new_hmask,
+
+    // SONAR outputs
+    output reg  [3:0]   snr_p1_col,
+    output reg  [2:0]   snr_p1_row,
+    output reg          snr_p1_det,
+    output reg  [3:0]   snr_p2_col,
+    output reg  [2:0]   snr_p2_row,
+    output reg          snr_p2_det
+);
+
+    `include "game_defs.vh"
+
+    // Unpack ship fields for readability
+    wire [3:0] sc   [0:5];
+    wire [2:0] sr   [0:5];
+    wire [1:0] sdir [0:5];
+    wire [2:0] shm  [0:5];
+
+    wire [3:0] seg_c0 [0:5];
+    wire [2:0] seg_r0 [0:5];
+    wire [3:0] seg_c1 [0:5];
+    wire [2:0] seg_r1 [0:5];
+    wire [3:0] seg_c2 [0:5];
+    wire [2:0] seg_r2 [0:5];
+
+    genvar g;
+    generate
+        for (g = 0; g < 6; g = g + 1) begin : gen_unpack
+            assign sc[g]     = ships_flat[g*12 + 8 +: 4];
+            assign sr[g]     = ships_flat[g*12 + 5 +: 3];
+            assign sdir[g]   = ships_flat[g*12 + 3 +: 2];
+            assign shm[g]    = ships_flat[g*12 + 0 +: 3];
+
+            assign seg_c0[g] = ships_seg_flat[g*21 + 17 +: 4];
+            assign seg_r0[g] = ships_seg_flat[g*21 + 14 +: 3];
+            assign seg_c1[g] = ships_seg_flat[g*21 + 10 +: 4];
+            assign seg_r1[g] = ships_seg_flat[g*21 + 7  +: 3];
+            assign seg_c2[g] = ships_seg_flat[g*21 + 3  +: 4];
+            assign seg_r2[g] = ships_seg_flat[g*21 + 0  +: 3];
+        end
+    endgenerate
+
+    // Helper: (a + b) mod 3 for a, b in 0..2
+    function [1:0] add_mod3;
+        input [1:0] a;
+        input [1:0] b;
+        reg [2:0] sum;
+        begin
+            sum = {1'b0, a} + {1'b0, b};
+            add_mod3 = (sum >= 3'd3) ? (sum - 3'd3) : sum[1:0];
+        end
+    endfunction
+
+    // Helper: check if segment (c, r) lies inside 2x2 box anchored at (bc, br)
+    function seg_in_2x2;
+        input [3:0] c;
+        input [2:0] r;
+        input [3:0] bc;
+        input [2:0] br;
+        begin
+            seg_in_2x2 = (c >= bc) && (c <= (bc + 4'd1)) &&
+                         (r >= br) && (r <= (br + 3'd1));
+        end
+    endfunction
+
+    // Helper: clear 1 damaged bit in hit_mask starting from preferred bit offset
+    function [2:0] heal_one_bit;
+        input [2:0] hm;
+        input [1:0] pref;
+        input       is_bb;
+        reg [1:0] b0, b1, b2;
+        begin
+            if (is_bb) begin
+                b0 = (pref == 2'd3) ? 2'd0 : pref;
+                b1 = add_mod3(b0, 2'd1);
+                b2 = add_mod3(b0, 2'd2);
+                if (hm[b0])      heal_one_bit = hm & ~(3'b001 << b0);
+                else if (hm[b1]) heal_one_bit = hm & ~(3'b001 << b1);
+                else if (hm[b2]) heal_one_bit = hm & ~(3'b001 << b2);
+                else             heal_one_bit = hm;
+            end else begin
+                if (hm[pref[0]])       heal_one_bit = hm & ~(3'b001 << pref[0]);
+                else if (hm[~pref[0]]) heal_one_bit = hm & ~(3'b001 << (~pref[0]));
+                else                   heal_one_bit = hm;
+            end
+        end
+    endfunction
+
+    // -------------------------------------------------------------------------
+    // Combinational Sonar detection for P1 (scans P2: 3..5) and P2 (scans P1: 0..2)
+    // -------------------------------------------------------------------------
+    wire p1_det_s3 = ships_alive[3] && (
+        seg_in_2x2(seg_c0[3], seg_r0[3], rand_sonar_p1_col, rand_sonar_p1_row) ||
+        seg_in_2x2(seg_c1[3], seg_r1[3], rand_sonar_p1_col, rand_sonar_p1_row) ||
+        seg_in_2x2(seg_c2[3], seg_r2[3], rand_sonar_p1_col, rand_sonar_p1_row));
+    wire p1_det_s4 = ships_alive[4] && (
+        seg_in_2x2(seg_c0[4], seg_r0[4], rand_sonar_p1_col, rand_sonar_p1_row) ||
+        seg_in_2x2(seg_c1[4], seg_r1[4], rand_sonar_p1_col, rand_sonar_p1_row));
+    wire p1_det_s5 = ships_alive[5] && (
+        seg_in_2x2(seg_c0[5], seg_r0[5], rand_sonar_p1_col, rand_sonar_p1_row) ||
+        seg_in_2x2(seg_c1[5], seg_r1[5], rand_sonar_p1_col, rand_sonar_p1_row));
+    wire comb_p1_sonar_det = p1_det_s3 | p1_det_s4 | p1_det_s5;
+
+    wire p2_det_s0 = ships_alive[0] && (
+        seg_in_2x2(seg_c0[0], seg_r0[0], rand_sonar_p2_col, rand_sonar_p2_row) ||
+        seg_in_2x2(seg_c1[0], seg_r1[0], rand_sonar_p2_col, rand_sonar_p2_row) ||
+        seg_in_2x2(seg_c2[0], seg_r2[0], rand_sonar_p2_col, rand_sonar_p2_row));
+    wire p2_det_s1 = ships_alive[1] && (
+        seg_in_2x2(seg_c0[1], seg_r0[1], rand_sonar_p2_col, rand_sonar_p2_row) ||
+        seg_in_2x2(seg_c1[1], seg_r1[1], rand_sonar_p2_col, rand_sonar_p2_row));
+    wire p2_det_s2 = ships_alive[2] && (
+        seg_in_2x2(seg_c0[2], seg_r0[2], rand_sonar_p2_col, rand_sonar_p2_row) ||
+        seg_in_2x2(seg_c1[2], seg_r1[2], rand_sonar_p2_col, rand_sonar_p2_row));
+    wire comb_p2_sonar_det = p2_det_s0 | p2_det_s1 | p2_det_s2;
+
+    // -------------------------------------------------------------------------
+    // Combinational Recovery candidate picker for P1 and P2
+    // -------------------------------------------------------------------------
+    wire [1:0] p1_r0 = rand_ship_p1;
+    wire [1:0] p1_r1 = add_mod3(rand_ship_p1, 2'd1);
+    wire [1:0] p1_r2 = add_mod3(rand_ship_p1, 2'd2);
+
+    wire p1_dmg0 = ships_alive[p1_r0] && (shm[p1_r0] != 3'b000);
+    wire p1_dmg1 = ships_alive[p1_r1] && (shm[p1_r1] != 3'b000);
+    wire p1_dmg2 = ships_alive[p1_r2] && (shm[p1_r2] != 3'b000);
+
+    wire       comb_p1_rec_ok  = p1_dmg0 | p1_dmg1 | p1_dmg2;
+    wire [1:0] comb_p1_rec_idx = p1_dmg0 ? p1_r0 : (p1_dmg1 ? p1_r1 : p1_r2);
+    wire [2:0] comb_p1_rec_hm  = heal_one_bit(shm[comb_p1_rec_idx], rand_dir_p1, (comb_p1_rec_idx == SHIP_BB));
+
+    wire [1:0] p2_r0 = rand_ship_p2;
+    wire [1:0] p2_r1 = add_mod3(rand_ship_p2, 2'd1);
+    wire [1:0] p2_r2 = add_mod3(rand_ship_p2, 2'd2);
+
+    wire p2_dmg0 = ships_alive[p2_r0 + 3'd3] && (shm[p2_r0 + 3'd3] != 3'b000);
+    wire p2_dmg1 = ships_alive[p2_r1 + 3'd3] && (shm[p2_r1 + 3'd3] != 3'b000);
+    wire p2_dmg2 = ships_alive[p2_r2 + 3'd3] && (shm[p2_r2 + 3'd3] != 3'b000);
+
+    wire       comb_p2_rec_ok  = p2_dmg0 | p2_dmg1 | p2_dmg2;
+    wire [1:0] comb_p2_rec_idx = p2_dmg0 ? p2_r0 : (p2_dmg1 ? p2_r1 : p2_r2);
+    wire [2:0] comb_p2_rec_hm  = heal_one_bit(shm[comb_p2_rec_idx + 3'd3], rand_dir_p2, (comb_p2_rec_idx == SHIP_BB));
+
+    // -------------------------------------------------------------------------
+    // Sequential Shove micro-FSM (up to 12 cycles for P1 + 12 cycles for P2)
+    // -------------------------------------------------------------------------
+    localparam [1:0] ST_IDLE     = 2'd0;
+    localparam [1:0] ST_SHOVE_P1 = 2'd1;
+    localparam [1:0] ST_SHOVE_P2 = 2'd2;
+
+    reg [1:0] state;
+    reg [1:0] shv_base_ship_p1, shv_base_dir_p1;
+    reg [1:0] shv_base_ship_p2, shv_base_dir_p2;
+    reg [1:0] s_try; // 0..2
+    reg [1:0] d_try; // 0..3
+
+    assign busy = (state != ST_IDLE);
+
+    wire       cur_p2    = (state == ST_SHOVE_P2);
+    wire [1:0] base_ship = cur_p2 ? shv_base_ship_p2 : shv_base_ship_p1;
+    wire [1:0] base_dir  = cur_p2 ? shv_base_dir_p2  : shv_base_dir_p1;
+    wire [1:0] cand_idx  = add_mod3(base_ship, s_try);
+    wire [1:0] cand_mdir = base_dir + d_try; // wraps mod 4 clockwise (E->S->W->N)
+
+    wire [2:0] cand_gidx = cur_p2 ? ({1'b0, cand_idx} + 3'd3) : {1'b0, cand_idx};
+    wire       cand_alive = ships_alive[cand_gidx];
+
+    reg signed [4:0] cand_sc;
+    reg signed [3:0] cand_sr;
+    always @(*) begin
+        case (cand_mdir)
+            DIR_E: begin cand_sc = {1'b0, sc[cand_gidx]} + 5'sd1; cand_sr = {1'b0, sr[cand_gidx]};         end
+            DIR_S: begin cand_sc = {1'b0, sc[cand_gidx]};         cand_sr = {1'b0, sr[cand_gidx]} + 4'sd1; end
+            DIR_W: begin cand_sc = {1'b0, sc[cand_gidx]} - 5'sd1; cand_sr = {1'b0, sr[cand_gidx]};         end
+            DIR_N: begin cand_sc = {1'b0, sc[cand_gidx]};         cand_sr = {1'b0, sr[cand_gidx]} - 4'sd1; end
+            default: begin cand_sc = {1'b0, sc[cand_gidx]};       cand_sr = {1'b0, sr[cand_gidx]};         end
+        endcase
+    end
+
+    wire bow_in_grid = (cand_sc >= 5'sd0) && (cand_sc <= 5'sd13) &&
+                       (cand_sr >= 4'sd0) && (cand_sr <= 4'sd7);
+
+    wire [1:0] shv_len_unused;
+    wire       shv_seg2_en;
+    wire [3:0] shv_c0, shv_c1, shv_c2;
+    wire [2:0] shv_r0, shv_r1, shv_r2;
+    wire       shv_in_bounds;
+    wire       shv_qh_unused;
+    wire [1:0] shv_qs_unused;
+
+    ship_geom u_shove_geom (
+        .owner_p2  (cur_p2),
+        .ship_idx  (cand_idx),
+        .bow_col   (cand_sc[3:0]),
+        .bow_row   (cand_sr[2:0]),
+        .dir       (sdir[cand_gidx]),
+        .qry_col   (4'd0),
+        .qry_row   (3'd0),
+        .ship_len  (shv_len_unused),
+        .seg2_en   (shv_seg2_en),
+        .c0        (shv_c0),
+        .r0        (shv_r0),
+        .c1        (shv_c1),
+        .r1        (shv_r1),
+        .c2        (shv_c2),
+        .r2        (shv_r2),
+        .in_bounds (shv_in_bounds),
+        .qry_hit   (shv_qh_unused),
+        .qry_seg   (shv_qs_unused)
+    );
+
+    // Other two ships of the same player (including sunk wrecks as obstacles)
+    wire [1:0] oth_a_local = (cand_idx == SHIP_BB) ? SHIP_CR : SHIP_BB;
+    wire [1:0] oth_b_local = (cand_idx == SHIP_PB) ? SHIP_CR : SHIP_PB;
+    wire [2:0] oth_a_gidx  = cur_p2 ? ({1'b0, oth_a_local} + 3'd3) : {1'b0, oth_a_local};
+    wire [2:0] oth_b_gidx  = cur_p2 ? ({1'b0, oth_b_local} + 3'd3) : {1'b0, oth_b_local};
+    wire       oth_a_seg2  = (oth_a_local == SHIP_BB);
+    wire       oth_b_seg2  = (oth_b_local == SHIP_BB);
+
+    wire shv_ov_a, shv_ov_b;
+
+    ship_overlap u_shv_ov_a (
+        .a_c0(shv_c0), .a_r0(shv_r0), .a_c1(shv_c1), .a_r1(shv_r1), .a_c2(shv_c2), .a_r2(shv_r2), .a_seg2_en(shv_seg2_en),
+        .b_c0(seg_c0[oth_a_gidx]), .b_r0(seg_r0[oth_a_gidx]),
+        .b_c1(seg_c1[oth_a_gidx]), .b_r1(seg_r1[oth_a_gidx]),
+        .b_c2(seg_c2[oth_a_gidx]), .b_r2(seg_r2[oth_a_gidx]), .b_seg2_en(oth_a_seg2),
+        .overlap(shv_ov_a)
+    );
+
+    ship_overlap u_shv_ov_b (
+        .a_c0(shv_c0), .a_r0(shv_r0), .a_c1(shv_c1), .a_r1(shv_r1), .a_c2(shv_c2), .a_r2(shv_r2), .a_seg2_en(shv_seg2_en),
+        .b_c0(seg_c0[oth_b_gidx]), .b_r0(seg_r0[oth_b_gidx]),
+        .b_c1(seg_c1[oth_b_gidx]), .b_r1(seg_r1[oth_b_gidx]),
+        .b_c2(seg_c2[oth_b_gidx]), .b_r2(seg_r2[oth_b_gidx]), .b_seg2_en(oth_b_seg2),
+        .overlap(shv_ov_b)
+    );
+
+    wire shove_cand_valid = cand_alive && bow_in_grid && shv_in_bounds && !shv_ov_a && !shv_ov_b;
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            state            <= ST_IDLE;
+            done             <= 1'b0;
+            done_skill       <= SKILL_EMPTY;
+            shv_base_ship_p1 <= 2'd0;
+            shv_base_dir_p1  <= 2'd0;
+            shv_base_ship_p2 <= 2'd0;
+            shv_base_dir_p2  <= 2'd0;
+            s_try            <= 2'd0;
+            d_try            <= 2'd0;
+
+            p1_shove_ok      <= 1'b0;
+            p1_shove_idx     <= 2'd0;
+            p1_shove_col     <= 4'd0;
+            p1_shove_row     <= 3'd0;
+            p1_shove_dir     <= 2'd0;
+            p1_shove_hmask   <= 3'd0;
+
+            p2_shove_ok      <= 1'b0;
+            p2_shove_idx     <= 2'd0;
+            p2_shove_col     <= 4'd0;
+            p2_shove_row     <= 3'd0;
+            p2_shove_dir     <= 2'd0;
+            p2_shove_hmask   <= 3'd0;
+
+            frz_target_p2    <= 1'b0;
+
+            p1_rec_ok        <= 1'b0;
+            p1_rec_idx       <= 2'd0;
+            p1_rec_col       <= 4'd0;
+            p1_rec_row       <= 3'd0;
+            p1_rec_dir       <= 2'd0;
+            p1_rec_new_hmask <= 3'd0;
+
+            p2_rec_ok        <= 1'b0;
+            p2_rec_idx       <= 2'd0;
+            p2_rec_col       <= 4'd0;
+            p2_rec_row       <= 3'd0;
+            p2_rec_dir       <= 2'd0;
+            p2_rec_new_hmask <= 3'd0;
+
+            snr_p1_col       <= 4'd7;
+            snr_p1_row       <= 3'd0;
+            snr_p1_det       <= 1'b0;
+            snr_p2_col       <= 4'd0;
+            snr_p2_row       <= 3'd0;
+            snr_p2_det       <= 1'b0;
+        end else begin
+            done <= 1'b0;
+
+            case (state)
+                ST_IDLE: begin
+                    if (start) begin
+                        done_skill <= skill_type;
+                        case (skill_type)
+                            SKILL_SHOVE: begin
+                                shv_base_ship_p1 <= rand_ship_p1;
+                                shv_base_dir_p1  <= rand_dir_p1;
+                                shv_base_ship_p2 <= rand_ship_p2;
+                                shv_base_dir_p2  <= rand_dir_p2;
+                                s_try            <= 2'd0;
+                                d_try            <= 2'd0;
+                                p1_shove_ok      <= 1'b0;
+                                p2_shove_ok      <= 1'b0;
+                                state            <= ST_SHOVE_P1;
+                            end
+
+                            SKILL_FREEZE: begin
+                                frz_target_p2 <= rand_coin;
+                                done          <= 1'b1;
+                            end
+
+                            SKILL_RECOVERY: begin
+                                p1_rec_ok        <= comb_p1_rec_ok;
+                                p1_rec_idx       <= comb_p1_rec_idx;
+                                p1_rec_col       <= sc[comb_p1_rec_idx];
+                                p1_rec_row       <= sr[comb_p1_rec_idx];
+                                p1_rec_dir       <= sdir[comb_p1_rec_idx];
+                                p1_rec_new_hmask <= comb_p1_rec_hm;
+
+                                p2_rec_ok        <= comb_p2_rec_ok;
+                                p2_rec_idx       <= comb_p2_rec_idx;
+                                p2_rec_col       <= sc[comb_p2_rec_idx + 3'd3];
+                                p2_rec_row       <= sr[comb_p2_rec_idx + 3'd3];
+                                p2_rec_dir       <= sdir[comb_p2_rec_idx + 3'd3];
+                                p2_rec_new_hmask <= comb_p2_rec_hm;
+
+                                done             <= 1'b1;
+                            end
+
+                            SKILL_SONAR: begin
+                                snr_p1_col <= rand_sonar_p1_col;
+                                snr_p1_row <= rand_sonar_p1_row;
+                                snr_p1_det <= comb_p1_sonar_det;
+
+                                snr_p2_col <= rand_sonar_p2_col;
+                                snr_p2_row <= rand_sonar_p2_row;
+                                snr_p2_det <= comb_p2_sonar_det;
+
+                                done       <= 1'b1;
+                            end
+
+                            default: begin
+                                done <= 1'b1;
+                            end
+                        endcase
+                    end
+                end
+
+                ST_SHOVE_P1: begin
+                    if (shove_cand_valid) begin
+                        p1_shove_ok    <= 1'b1;
+                        p1_shove_idx   <= cand_idx;
+                        p1_shove_col   <= cand_sc[3:0];
+                        p1_shove_row   <= cand_sr[2:0];
+                        p1_shove_dir   <= sdir[cand_gidx];
+                        p1_shove_hmask <= shm[cand_gidx];
+                        s_try          <= 2'd0;
+                        d_try          <= 2'd0;
+                        state          <= ST_SHOVE_P2;
+                    end else if (!cand_alive || (d_try == 2'd3)) begin
+                        d_try <= 2'd0;
+                        if (s_try == 2'd2) begin
+                            p1_shove_ok <= 1'b0;
+                            s_try       <= 2'd0;
+                            state       <= ST_SHOVE_P2;
+                        end else begin
+                            s_try <= s_try + 2'd1;
+                        end
+                    end else begin
+                        d_try <= d_try + 2'd1;
+                    end
+                end
+
+                ST_SHOVE_P2: begin
+                    if (shove_cand_valid) begin
+                        p2_shove_ok    <= 1'b1;
+                        p2_shove_idx   <= cand_idx;
+                        p2_shove_col   <= cand_sc[3:0];
+                        p2_shove_row   <= cand_sr[2:0];
+                        p2_shove_dir   <= sdir[cand_gidx];
+                        p2_shove_hmask <= shm[cand_gidx];
+                        state          <= ST_IDLE;
+                        done           <= 1'b1;
+                    end else if (!cand_alive || (d_try == 2'd3)) begin
+                        d_try <= 2'd0;
+                        if (s_try == 2'd2) begin
+                            p2_shove_ok <= 1'b0;
+                            state       <= ST_IDLE;
+                            done        <= 1'b1;
+                        end else begin
+                            s_try <= s_try + 2'd1;
+                        end
+                    end else begin
+                        d_try <= d_try + 2'd1;
+                    end
+                end
+
+                default: begin
+                    state <= ST_IDLE;
+                end
+            endcase
+        end
+    end
+
+endmodule
