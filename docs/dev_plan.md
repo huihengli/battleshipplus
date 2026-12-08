@@ -110,9 +110,9 @@ Implement the Slave-side local placement/aiming FSM and private view mirror (par
   - Cable-disconnect fault injection: cut Link 1 until `link_ok == 0`, reconnect, and verify automatic `RESYNC_REQ` restores exact lockstep between P1 and Master.
 
 ### Acceptance Criteria
-- [ ] `tb_game_3board.sv` passes end-to-end with `0` errors.
-- [ ] Slave P1 & P2 private views remain 100% consistent with Master's authoritative state after every shot, skill cast, and link drop/recovery.
-- [ ] Out-of-context Vivado synthesis of `rtl/game/` completes with zero inferred latches and no critical warnings.
+- [x] `tb_game_3board.sv` passes end-to-end with `0` errors.
+- [x] Slave P1 & P2 private views remain 100% consistent with Master's authoritative state after every shot, skill cast, and link drop/recovery.
+- [x] Out-of-context Vivado synthesis of `rtl/game/` completes with zero inferred latches and no critical warnings.
 
 ---
 
