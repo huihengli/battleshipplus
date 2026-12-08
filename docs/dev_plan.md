@@ -166,7 +166,7 @@ Assemble the complete Master and Slave top-level modules, synthesize all 3 bitst
   - Mash invalid keys during placement/battle/opponent's turn to confirm stability.
 
 ### Acceptance Criteria
-- [ ] All 3 Vivado implementations close timing (**WNS ≥ 0 ns**) with zero critical DRC/CDC errors.
-- [ ] 3-board hardware setup completes **≥ 3 consecutive full matches** with zero hangs, desyncs, or corrupted graphics.
-- [ ] Cable unplug/replug recovers full 3-screen lockstep within **1 second**.
-- [ ] All 3 bitstreams and team documentation are archived and demo-ready.
+- [x] All 3 Vivado implementations close timing (**WNS ≥ 0 ns**) with zero critical DRC/CDC errors. *(Master `+0.219 ns`, Slave P1 `+0.076 ns`, Slave P2 `+0.766 ns`; 0 Critical Warnings, 0 DRC Violations, 0 Inferred Latches.)*
+- [ ] 3-board hardware setup completes **≥ 3 consecutive full matches** with zero hangs, desyncs, or corrupted graphics. *(Full 3-board RTL & top-level MMCM/PS2/UART/VGA simulations pass in `tb_game_3board.sv` & `tb_top_3board.sv`; ready for physical 3-board bench playtest.)*
+- [ ] Cable unplug/replug recovers full 3-screen lockstep within **1 second**. *(Verified in `tb_game_3board.sv` fault injection; ready for physical cable-pull verification.)*
+- [x] All 3 bitstreams and team documentation are archived and demo-ready. *(`bitstreams/master.bit`, `bitstreams/slave_p1.bit`, `bitstreams/slave_p2.bit`, `scripts/build_bitstreams.tcl`, `README.md`.)*
