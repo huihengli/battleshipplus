@@ -78,13 +78,13 @@
 
 ## layer 2: packet & link protocol (`link_ctrl.v`)
 
-### authority & fog-of-war (silver target)
+### authority & fog-of-war
 
-- master (B3) owns: menu config (2P/3P, tier), canonical 14x8 grid, all 6 ships (BB/CR/PB per fleet), turn/phase state, 15-round countdown, chaos meter (0-100%, +15%), whirlpool (1x1, CD:1) & fog bank (3x3) positions, shot resolution (hit/miss/island/sunk/bonus/jammed), victory state
-- slave (B1/B2) owns: local inputs (placement move/rotate/ready, fire aim/shoot, sail move/rotate/end), local private view (own fleet, own markers, sunk enemy ships, whirlpool, fog cloud, shared info bar)
-- withheld from slaves: un-sunk enemy ship positions/orientations/per-ship HP; real shot outcome inside 3x3 fog bank (slaves only see jammed `?`)
+- master (B3) owns: menu config (`round_limit_en`: 15-round timed vs unlimited), canonical 14x8 open-sea grid, all 6 ships (BB/CR/PB per fleet with per-segment `hit_mask[2:0]`), turn/phase/freeze state, round countdown, 2 random-draw global skill card slots (`SHOVE`, `FREEZE`, `RECOVERY`, `SONAR`), sonar 2x2 scan state (`sonar_ttl`), shot resolution (`miss/hit/sunk`), victory state
+- slave (B1/B2) owns: local PS/2 inputs (placement move/rotate/ready, battle aim/fire), local private 640x480 VGA view (own fleet & damage, own shot markers, sunk enemy ships, private 2x2 sonar box, shared HUD)
+- withheld from slaves: un-sunk enemy ship positions/orientations/per-ship HP (including which enemy ship was moved by `SHOVE`)
 
-### raw game data bit budget (from prototype)
+### raw game data bit budget
 
 | item | range / values | min bits |
 | :--- | :--- | :--- |
@@ -92,17 +92,17 @@
 | grid row (`1-8`) | `0..7` (8 rows) | 3 |
 | ship orientation | `E, S, W, N` (4 dirs) | 2 |
 | ship index (per fleet) | `BB, CR, PB` (3 ships) | 2 |
-| single ship hp | `0..3` | 2 |
+| ship segment hit mask | `hit_mask[2:0]` (len 3/2/2) | 3 |
 | fleet total hp | `0..7` | 3 |
 | screen state | `MENU, PLACEMENT, BATTLE, VICTORY` | 2 |
-| active board / turn | `B1, B2, B3` | 2 |
-| match tier / mode | 3 tiers + `2P/3P` flag | 2 + 1 |
+| active turn | `none, P1, P2` | 2 |
+| round limit mode | `0=unlimited, 1=15-round timed` | 1 |
 | rounds left | `0..15` | 4 |
-| chaos meter | `0..100` (steps of 15) | 7 (raw) / 3 (stepped `0..7`) |
-| whirlpool pos + cd | `(col, row)` + `0..1` | 4 + 3 + 1 |
-| fog bank center | `(col, row)` | 4 + 3 |
-| shot result | `miss, hit, island, sunk, jammed` | 3 |
-| winner | `none, P1, P2, GOD` | 2 |
+| freeze flags | `freeze_p1`, `freeze_p2` | 1 + 1 |
+| master skill card slot | `0=EMPTY, 1=SHOVE, 2=FREEZE, 3=RECOVERY, 4=SONAR` | 3 (x2 slots) |
+| sonar 2x2 box + ttl | `(col, row)` + `detected` + `ttl (0..2)` | 4 + 3 + 1 + 2 |
+| shot result | `0=miss, 1=hit, 2=sunk` | 2 |
+| winner | `0=none, 1=P1, 2=P2, 3=DRAW` | 2 |
 
 ### packet format
 
@@ -127,15 +127,15 @@ fixed 9-byte frame (`777.6 us` on wire at `115.74 kbaud`). unused payload bytes 
 | `0x01` `ACK` | both | all | `PAY0`: acked `SEQ`, `PAY1..4`: `0x00` | confirms receipt of reliable cmd/event |
 | `0x02` `RESYNC_REQ` | S -> M | all | `0x00` | slave asks master for full state snapshot |
 | `0x10` `PLACE_UPD` | S -> M | placement | `PAY0`: `{ship_idx[1:0], dir[1:0], ready, 3'b0}`, `PAY1`: `{1'b0, col[3:0], row[2:0]}` | live ship move/rotate/ready toggle |
-| `0x11` `ACT_FIRE` | S -> M | battle | `PAY0`: `{1'b0, aim_col[3:0], aim_row[2:0]}` | captain fires at tile |
-| `0x12` `ACT_SAIL` | S -> M | battle | `PAY0`: `{ship_idx[1:0], dir[1:0], end_turn, 3'b0}`, `PAY1`: `{1'b0, dest_col[3:0], dest_row[2:0]}` | sail move or rotate-in-place |
-| `0x20` `SYNC_STATE` | M -> S | all | `PAY0`: `{screen[1:0], turn[1:0], tier[1:0], god_en, bonus}`, `PAY1`: `{rounds[3:0], chaos_step[2:0], slave_rdy}`, `PAY2`: `{winner[1:0], p1_hp[2:0], p2_hp[2:0]}`, `PAY3`: `{whirl_c[3:0], whirl_r[2:0], whirl_cd}`, `PAY4`: `{fog_c[3:0], fog_r[2:0], 1'b0}` | full HUD + hazard sync (also serves as periodic heartbeat) |
-| `0x21` `SHOT_RES` | M -> S | battle | `PAY0`: `{owner_p2, col[3:0], row[2:0]}`, `PAY1`: `{result[2:0], hit_idx[1:0], new_hp[1:0], bonus}` | resolution marker; `result=jammed` hides truth inside fog |
-| `0x22` `SHIP_SYNC` | M -> S | all | `PAY0`: `{ship_idx[1:0], is_enemy, hp[1:0], dir[1:0], alive}`, `PAY1`: `{1'b0, col[3:0], row[2:0]}` | own ship shove/damage, or newly sunk enemy ship (`is_enemy=1` only when `hp==0`) |
+| `0x11` `ACT_FIRE` | S -> M | battle | `PAY0`: `{1'b0, aim_col[3:0], aim_row[2:0]}` | captain fires at tile (re-firing allowed) |
+| `0x20` `SYNC_STATE` | M -> S | all | `PAY0`: `{screen[1:0], turn[1:0], winner[1:0], freeze_p1, freeze_p2}`, `PAY1`: `{rounds_left[3:0], round_limit_en, p1_ready, p2_ready, charge_move_cnt}`, `PAY2`: `{sonar_ttl[1:0], p1_hp[2:0], p2_hp[2:0]}`, `PAY3`: `{slot0_skill[2:0], slot1_skill[2:0], last_skill[1:0]}`, `PAY4`: `{last_skill_seq[3:0], 4'b0}` | full HUD, mode/freeze/skill slots & sonar TTL sync (also periodic 100 ms heartbeat) |
+| `0x21` `SHOT_RES` | M -> S | battle | `PAY0`: `{shooter_p2, col[3:0], row[2:0]}`, `PAY1`: `{result[1:0], hit_idx[1:0], new_hp[1:0], 2'b0}` | resolution marker (`0=miss, 1=hit, 2=sunk`) |
+| `0x22` `SHIP_SYNC` | M -> S | all | `PAY0`: `{ship_idx[1:0], is_enemy, dir[1:0], hit_mask[2:0]}`, `PAY1`: `{alive, col[3:0], row[2:0]}` | own ship shove/recovery/damage, or newly sunk enemy ship (`is_enemy=1` only when `alive==0` or `VICTORY`) |
+| `0x23` `SONAR_SYNC` | M -> S | battle | `PAY0`: `{valid, col[3:0], row[2:0]}`, `PAY1`: `{detected, 7'b0}` | per-slave random 2x2 sonar box & 1-bit presence result (expires when `sonar_ttl==0`) |
 
 ### turn sync & disturbance handling
 
-- turn handoff flow: active slave sends `ACT_FIRE` / `ACT_SAIL` -> master ACKs, resolves rules/fog/whirlpool canonically, updates `turn`, and sends `SHOT_RES` / `SHIP_SYNC` + `SYNC_STATE` to both links (B1 & B2)
+- turn handoff flow: active slave sends `ACT_FIRE` -> master ACKs, resolves hit/sunk/move-count/sonar-ttl/freeze canonically, updates `turn`, and sends `SHOT_RES` / `SHIP_SYNC` + `SYNC_STATE` to both links (B1 & B2). Master global skills (`SHOVE`, `FREEZE`, `RECOVERY`, `SONAR`) execute atomically between shots and push `SHIP_SYNC` / `SONAR_SYNC` + `SYNC_STATE`.
 - error detection: layer-1 stop-bit framing check (`rx_frame_err`) + layer-2 `SYNC` (`0xA5`) header match + byte-8 `CRC-8` (`poly 0x07`) over bytes `0..7`
 - bad packet behavior: drop frame silently, increment `link_err_cnt`, do not ACK, return RX parser to `WAIT_SYNC` (sender retries on ACK timeout)
 - timeout durations (`round(timeout_sec * 100_000_000)` cycles):
@@ -144,7 +144,7 @@ fixed 9-byte frame (`777.6 us` on wire at `115.74 kbaud`). unused payload bytes 
   - heartbeat period (`SYNC_STATE` broadcast): `100 ms` -> `10_000_000` cycles
   - link-lost timeout: `500 ms` -> `50_000_000` cycles
 - timeout / disconnect behavior: if no valid packet arrives for `500 ms`, deassert `link_ok` (`1'b0`), light status LED, pause local inputs cleanly without hanging FSM
-- resync / recovery behavior: once valid traffic resumes, `link_ok` reasserts; slave sends `RESYNC_REQ` (`0x02`) and master replies with `SYNC_STATE` (`0x20`) plus `SHIP_SYNC` (`0x22`) for each visible ship so both monitors snap back into exact lockstep
+- resync / recovery behavior: once valid traffic resumes, `link_ok` reasserts; slave sends `RESYNC_REQ` (`0x02`) and master replies with `SYNC_STATE` (`0x20`), `SHIP_SYNC` (`0x22`) for each visible ship, and `SONAR_SYNC` (`0x23`) if `sonar_ttl > 0` so both monitors snap back into exact lockstep
 
 ### `link_ctrl.v` <-> `rtl/game/` interface
 
@@ -161,7 +161,7 @@ instantiated once on each slave, twice on master (`u_link_p1`, `u_link_p2`).
 | `rx_valid` | IN | 1 | from `uart_rx` |
 | `rx_frame_err` | IN | 1 | from `uart_rx` |
 | `pkt_tx_req` | IN | 1 | 1-cycle strobe to send game packet |
-| `pkt_tx_op` | IN | 8 | opcode (`0x02..0x22`) |
+| `pkt_tx_op` | IN | 8 | opcode (`0x02..0x23`) |
 | `pkt_tx_pay` | IN | 40 | packed `{PAY4, PAY3, PAY2, PAY1, PAY0}` |
 | `pkt_tx_busy` | OUT | 1 | high while transmitting or awaiting ACK |
 | `pkt_rx_valid` | OUT | 1 | 1-cycle pulse on valid, deduplicated packet |
