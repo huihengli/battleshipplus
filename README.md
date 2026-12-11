@@ -4,7 +4,7 @@ BattleshipPlus is a 3-board FPGA tabletop naval battle game targeting **3 × Dig
 
 ```text
 +-----------------------+       UART (Link 1)       +-----------------------+       UART (Link 2)       +-----------------------+
-|   Board 1: Slave P1   |  B1:JA  <======>  B3:JC   |   Board 3: Master     |  B3:JA  <======>  B2:JC   |   Board 2: Slave P2   |
+|   Board 1: Slave P1   |  B1:JA  <======>  B3:JD   |   Board 3: Master     |  B3:JA  <======>  B2:JD   |   Board 2: Slave P2   |
 |  - Player 1 (Cols A-G)|                           |  - Authoritative FSM  |                           |  - Player 2 (Cols H-N)|
 |  - Private VGA View   |                           |  - Global God-Eye VGA |                           |  - Private VGA View   |
 |  - PS/2 Keyboard      |                           |  - Global Skill Cast  |                           |  - PS/2 Keyboard      |
@@ -19,12 +19,12 @@ Connect **3 VGA monitors** to the on-board VGA ports and **3 USB keyboards** to 
 
 | Link | Source Board & Pin | Signal | Destination Board & Pin |
 | :--- | :--- | :---: | :--- |
-| **Link 1 (P1 ↔ Master)** | Board 1 (P1) `JA1` (`C17`) | `P1 TX -> Master P1 RX` | Board 3 (Master) `JC1` (`K1`) |
-| | Board 3 (Master) `JC2` (`F6`) | `Master P1 TX -> P1 RX` | Board 1 (P1) `JA2` (`D18`) |
-| | Board 1 `JA5` / `JA11` | `GND` | Board 3 `JC5` / `JC11` |
-| **Link 2 (Master ↔ P2)** | Board 3 (Master) `JA1` (`C17`) | `Master P2 TX -> P2 RX` | Board 2 (P2) `JC1` (`K1`) |
-| | Board 2 (P2) `JC2` (`F6`) | `P2 TX -> Master P2 RX` | Board 3 (Master) `JA2` (`D18`) |
-| | Board 3 `JA5` / `JA11` | `GND` | Board 2 `JC5` / `JC11` |
+| **Link 1 (P1 ↔ Master)** | Board 1 (P1) `JA1` (`C17`) | `P1 TX -> Master P1 RX` | Board 3 (Master) `JD1` (`H4`) |
+| | Board 3 (Master) `JD2` (`H1`) | `Master P1 TX -> P1 RX` | Board 1 (P1) `JA2` (`D18`) |
+| | Board 1 `JA5` / `JA11` | `GND` | Board 3 `JD5` / `JD11` |
+| **Link 2 (Master ↔ P2)** | Board 3 (Master) `JA1` (`C17`) | `Master P2 TX -> P2 RX` | Board 2 (P2) `JD1` (`H4`) |
+| | Board 2 (P2) `JD2` (`H1`) | `P2 TX -> Master P2 RX` | Board 3 (Master) `JA2` (`D18`) |
+| | Board 3 `JA5` / `JA11` | `GND` | Board 2 `JD5` / `JD11` |
 
 *(See [docs/pinout_wiring.md](./docs/pinout_wiring.md) and `constraints/nexys4ddr_*.xdc` for full pinout details.)*
 

@@ -9,7 +9,7 @@ BattleshipPlus Verified Nexys 4 DDR (xc7a100tcsg324-1) Bitstreams
                  Top: top_board_slave.v (IS_P2 = 0)
                  XDC: constraints/nexys4ddr_slave_p1.xdc
 
-- slave_p2.bit : Board 2 (Slave Player 2, cols H-N, Pmod JC)
+- slave_p2.bit : Board 2 (Slave Player 2, cols H-N, Pmod JD)
                  Top: top_board_slave.v (IS_P2 = 1)
                  XDC: constraints/nexys4ddr_slave_p2.xdc
 

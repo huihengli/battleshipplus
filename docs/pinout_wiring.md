@@ -5,24 +5,24 @@
 | board | role | top | xdc | comms | free |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | board 1 | slave (P1, A-G) | `top_board_slave.v` | `nexys4ddr_slave_p1.xdc` | JA | JB, JC, JD |
-| board 3 | master | `top_board_master.v` | `nexys4ddr_master.xdc` | JC (left), JA (right) | JB, JD |
-| board 2 | slave (P2, H-N) | `top_board_slave.v` | `nexys4ddr_slave_p2.xdc` | JC | JA, JB, JD |
+| board 3 | master | `top_board_master.v` | `nexys4ddr_master.xdc` | JD (left), JA (right) | JB, JC |
+| board 2 | slave (P2, H-N) | `top_board_slave.v` | `nexys4ddr_slave_p2.xdc` | JD | JA, JB, JC |
 
-## link 1: board 1 (JA) <-> board 3 (JC)
+## link 1: board 1 (JA) <-> board 3 (JD)
 
 | signal | B1 port | B1 pin | dir | B3 dir | B3 pin | B3 port |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| P1 -> master | `uart_tx` | JA1 (`C17`) | OUT | IN | JC1 (`K1`) | `p1_uart_rx` |
-| master -> P1 | `uart_rx` | JA2 (`D18`) | IN | OUT | JC2 (`F6`) | `p1_uart_tx` |
-| gnd | - | JA5/11 | - | - | JC5/11 | - |
+| P1 -> master | `uart_tx` | JA1 (`C17`) | OUT | IN | JD1 (`H4`) | `p1_uart_rx` |
+| master -> P1 | `uart_rx` | JA2 (`D18`) | IN | OUT | JD2 (`H1`) | `p1_uart_tx` |
+| gnd | - | JA5/11 | - | - | JD5/11 | - |
 
-## link 2: board 3 (JA) <-> board 2 (JC)
+## link 2: board 3 (JA) <-> board 2 (JD)
 
 | signal | B3 port | B3 pin | dir | B2 dir | B2 pin | B2 port |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| master -> P2 | `p2_uart_tx` | JA1 (`C17`) | OUT | IN | JC1 (`K1`) | `uart_rx` |
-| P2 -> master | `p2_uart_rx` | JA2 (`D18`) | IN | OUT | JC2 (`F6`) | `uart_tx` |
-| gnd | - | JA5/11 | - | - | JC5/11 | - |
+| master -> P2 | `p2_uart_tx` | JA1 (`C17`) | OUT | IN | JD1 (`H4`) | `uart_rx` |
+| P2 -> master | `p2_uart_rx` | JA2 (`D18`) | IN | OUT | JD2 (`H1`) | `uart_tx` |
+| gnd | - | JA5/11 | - | - | JD5/11 | - |
 
 ## loopback (`top_loopback_test.v`, `nexys4ddr_loopback.xdc`)
 

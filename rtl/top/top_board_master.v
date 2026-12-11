@@ -4,7 +4,7 @@
 // purpose: Board 3 (Master / Host / Referee) complete top-level integration for Nexys 4 DDR.
 //          integrates:
 //            - clk_gen_vga (phase-aligned 100 MHz system + 25 MHz VGA pixel clocks)
-//            - 2x physical UART + Layer-2 link_ctrl (JC <-> Board 1 P1, JA <-> Board 2 P2)
+//            - 2x physical UART + Layer-2 link_ctrl (JD <-> Board 1 P1, JA <-> Board 2 P2)
 //            - PS/2 keyboard receiver + Scancode Set 2 decoder
 //            - master_core (authoritative FSM, state, 4 global skills, dual-link bridge)
 //            - 640x480 @ 60 Hz global God-Eye VGA renderer + status LED diagnostics
@@ -24,11 +24,11 @@ module top_board_master #(
     input  wire        ps2_clk,    // F4
     input  wire        ps2_data,   // B2
 
-    // Link 1: Pmod JC <-> Board 1 (Slave P1) Pmod JA
-    input  wire        p1_uart_rx, // K1 (JC1)
-    output wire        p1_uart_tx, // F6 (JC2)
+    // Link 1: Pmod JD <-> Board 1 (Slave P1) Pmod JA
+    input  wire        p1_uart_rx, // H4 (JD1)
+    output wire        p1_uart_tx, // H1 (JD2)
 
-    // Link 2: Pmod JA <-> Board 2 (Slave P2) Pmod JC
+    // Link 2: Pmod JA <-> Board 2 (Slave P2) Pmod JD
     output wire        p2_uart_tx, // C17 (JA1)
     input  wire        p2_uart_rx, // D18 (JA2)
 

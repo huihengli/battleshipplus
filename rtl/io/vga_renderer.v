@@ -4,8 +4,12 @@
 // purpose: 640x480 @ 60 Hz 12-bit RGB444 pixel generator for BattleshipPlus.
 //          supports both Master global view (VIEW_MASTER=1) and Slave private view
 //          (VIEW_MASTER=0, IS_P2=0/1).
-//          uses power-of-2 32x32 tiles & 8x8 / 16x16 text cells (zero hardware division)
-//          and captures a tear-free vertical-blanking snapshot in the 25 MHz clock domain.
+//          features:
+//            - dark-navy tactical HUD with P1 (Blue) / P2 (Red) / Master (Purple) accents
+//            - framed BATTLESHIP PLUS menu overlay (Timed 15R vs Unlimited & link checks)
+//            - connected multi-tile warships with BB/CR/PB badges & selection outlines
+//            - power-of-2 32x32 tiles & shared 5x7 font ROM (zero hardware division)
+//            - tear-free vertical-blanking snapshot in the 25 MHz clock domain
 
 module vga_renderer #(
     parameter [0:0] VIEW_MASTER = 1'b1,
@@ -182,21 +186,38 @@ module vga_renderer #(
     end
 
     // -------------------------------------------------------------------------
-    // 2. Color Palette (12-bit RGB444 matching docs/game_design_spec.md)
+    // 2. Color Palette (Dark-Navy Tactical Aesthetic + P1 Blue / P2 Red / Master Purple)
     // -------------------------------------------------------------------------
-    localparam [11:0] COL_BG_HUD     = 12'h112;
-    localparam [11:0] COL_BG_MARGIN  = 12'h012;
-    localparam [11:0] COL_BORDER_UI  = 12'h469;
+    localparam [11:0] COL_BG_HUD     = 12'h012;
+    localparam [11:0] COL_BG_MARGIN  = 12'h001;
+    localparam [11:0] COL_PANEL_BG   = 12'h012;
+    localparam [11:0] COL_PANEL_IN   = 12'h113;
+    localparam [11:0] COL_BORDER_UI  = 12'h358;
+    localparam [11:0] COL_BORDER_DIM = 12'h235;
     localparam [11:0] COL_WATER_A    = 12'h124;
     localparam [11:0] COL_WATER_B    = 12'h125;
-    localparam [11:0] COL_GRID       = 12'h358;
+    localparam [11:0] COL_GRID       = 12'h247;
     localparam [11:0] COL_DIVIDER    = 12'hFFF;
 
-    localparam [11:0] COL_SHIP_OK    = 12'hBBB;
-    localparam [11:0] COL_SHIP_HI    = 12'hEEE;
+    localparam [11:0] COL_THEME_M    = 12'h85F; // Master purple accent
+    localparam [11:0] COL_THEME_P1   = 12'h3AF; // P1 blue/cyan accent
+    localparam [11:0] COL_THEME_P2   = 12'hF45; // P2 red/coral accent
+    localparam [11:0] COL_THEME      = VIEW_MASTER ? COL_THEME_M :
+                                       (IS_P2 ? COL_THEME_P2 : COL_THEME_P1);
+
+    // Team-colored connected ship hulls
+    localparam [11:0] COL_P1_HULL    = 12'h27D;
+    localparam [11:0] COL_P1_HI      = 12'h6CF;
+    localparam [11:0] COL_P1_DARK    = 12'h137;
+    localparam [11:0] COL_P2_HULL    = 12'hC23;
+    localparam [11:0] COL_P2_HI      = 12'hF77;
+    localparam [11:0] COL_P2_DARK    = 12'h611;
+
     localparam [11:0] COL_SHIP_DMG   = 12'hF52;
+    localparam [11:0] COL_SHIP_DMG_H = 12'hF94;
     localparam [11:0] COL_SHIP_SUNK  = 12'h811;
     localparam [11:0] COL_SHIP_DARK  = 12'h400;
+    localparam [11:0] COL_SHIP_TAG   = 12'h012;
 
     localparam [11:0] COL_MARK_MISS  = 12'h8EF;
     localparam [11:0] COL_MARK_HIT   = 12'hF22;
@@ -208,13 +229,18 @@ module vga_renderer #(
     localparam [11:0] COL_FREEZE     = 12'h4DF;
 
     localparam [11:0] COL_WHITE      = 12'hFFF;
-    localparam [11:0] COL_GRAY       = 12'h889;
+    localparam [11:0] COL_GRAY       = 12'h89A;
+    localparam [11:0] COL_DIM_GRAY   = 12'h567;
     localparam [11:0] COL_GREEN      = 12'h3E5;
-    localparam [11:0] COL_RED        = 12'hF33;
-    localparam [11:0] COL_AMBER      = 12'hFA2;
-    localparam [11:0] COL_CYAN       = 12'h6EF;
-    localparam [11:0] COL_CARD_BG    = 12'h224;
+    localparam [11:0] COL_GREEN_BG   = 12'h142;
+    localparam [11:0] COL_RED        = 12'hF44;
+    localparam [11:0] COL_RED_BG     = 12'h311;
+    localparam [11:0] COL_AMBER      = 12'hFB3;
+    localparam [11:0] COL_CYAN       = 12'h5DF;
+    localparam [11:0] COL_CARD_BG    = 12'h124;
     localparam [11:0] COL_CARD_EMPTY = 12'h113;
+    localparam [11:0] COL_BTN_SEL_BG = 12'h327;
+    localparam [11:0] COL_BTN_SEL_BD = 12'hA7F;
 
     // -------------------------------------------------------------------------
     // 3. Battlefield 32x32 Power-of-2 Grid Decoder (ZERO hardware division)
@@ -248,6 +274,7 @@ module vga_renderer #(
     wire [5:0] ship_hit;
     wire [1:0] ship_seg [0:5];
     wire [2:0] ship_hm  [0:5];
+    wire [1:0] ship_dir [0:5];
 
     genvar g;
     generate
@@ -258,7 +285,8 @@ module vga_renderer #(
             wire [3:0] s_c  = r_ships_flat[g*12 + 8 +: 4];
             wire [2:0] s_r  = r_ships_flat[g*12 + 5 +: 3];
             wire [1:0] s_d  = r_ships_flat[g*12 + 3 +: 2];
-            assign ship_hm[g] = r_ships_flat[g*12 + 0 +: 3];
+            assign ship_hm[g]  = r_ships_flat[g*12 + 0 +: 3];
+            assign ship_dir[g] = s_d;
 
             wire [1:0] u_len;
             wire       u_s2, u_ib;
@@ -287,12 +315,16 @@ module vga_renderer #(
                 .qry_seg   (ship_seg[g])
             );
 
-            assign ship_hit[g] = in_grid && r_ships_visible[g] && q_hit;
+            assign ship_hit[g] = in_grid && (r_screen != SCR_MENU) && r_ships_visible[g] && q_hit;
         end
     endgenerate
 
     // Resolve whichever visible ship occupies (tile_col, tile_row)
     reg       tile_has_ship;
+    reg       tile_ship_p2;
+    reg [1:0] tile_ship_idx;
+    reg [1:0] tile_ship_dir;
+    reg [1:0] tile_ship_seg;
     reg       tile_ship_alive;
     reg       tile_ship_seg_dmg;
     reg       tile_ship_selected;
@@ -301,37 +333,65 @@ module vga_renderer #(
 
     always @(*) begin
         tile_has_ship      = 1'b0;
+        tile_ship_p2       = 1'b0;
+        tile_ship_idx      = SHIP_BB;
+        tile_ship_dir      = DIR_E;
+        tile_ship_seg      = 2'd0;
         tile_ship_alive    = 1'b0;
         tile_ship_seg_dmg  = 1'b0;
         tile_ship_selected = 1'b0;
 
         if (ship_hit[0]) begin
             tile_has_ship      = 1'b1;
+            tile_ship_p2       = 1'b0;
+            tile_ship_idx      = SHIP_BB;
+            tile_ship_dir      = ship_dir[0];
+            tile_ship_seg      = ship_seg[0];
             tile_ship_alive    = r_ships_alive[0];
             tile_ship_seg_dmg  = ship_hm[0][ship_seg[0]];
             tile_ship_selected = (!VIEW_MASTER && (r_screen == SCR_PLACEMENT) && (my_sel_gidx == 3'd0));
         end else if (ship_hit[1]) begin
             tile_has_ship      = 1'b1;
+            tile_ship_p2       = 1'b0;
+            tile_ship_idx      = SHIP_CR;
+            tile_ship_dir      = ship_dir[1];
+            tile_ship_seg      = ship_seg[1];
             tile_ship_alive    = r_ships_alive[1];
             tile_ship_seg_dmg  = ship_hm[1][ship_seg[1]];
             tile_ship_selected = (!VIEW_MASTER && (r_screen == SCR_PLACEMENT) && (my_sel_gidx == 3'd1));
         end else if (ship_hit[2]) begin
             tile_has_ship      = 1'b1;
+            tile_ship_p2       = 1'b0;
+            tile_ship_idx      = SHIP_PB;
+            tile_ship_dir      = ship_dir[2];
+            tile_ship_seg      = ship_seg[2];
             tile_ship_alive    = r_ships_alive[2];
             tile_ship_seg_dmg  = ship_hm[2][ship_seg[2]];
             tile_ship_selected = (!VIEW_MASTER && (r_screen == SCR_PLACEMENT) && (my_sel_gidx == 3'd2));
         end else if (ship_hit[3]) begin
             tile_has_ship      = 1'b1;
+            tile_ship_p2       = 1'b1;
+            tile_ship_idx      = SHIP_BB;
+            tile_ship_dir      = ship_dir[3];
+            tile_ship_seg      = ship_seg[3];
             tile_ship_alive    = r_ships_alive[3];
             tile_ship_seg_dmg  = ship_hm[3][ship_seg[3]];
             tile_ship_selected = (!VIEW_MASTER && (r_screen == SCR_PLACEMENT) && (my_sel_gidx == 3'd3));
         end else if (ship_hit[4]) begin
             tile_has_ship      = 1'b1;
+            tile_ship_p2       = 1'b1;
+            tile_ship_idx      = SHIP_CR;
+            tile_ship_dir      = ship_dir[4];
+            tile_ship_seg      = ship_seg[4];
             tile_ship_alive    = r_ships_alive[4];
             tile_ship_seg_dmg  = ship_hm[4][ship_seg[4]];
             tile_ship_selected = (!VIEW_MASTER && (r_screen == SCR_PLACEMENT) && (my_sel_gidx == 3'd4));
         end else if (ship_hit[5]) begin
             tile_has_ship      = 1'b1;
+            tile_ship_p2       = 1'b1;
+            tile_ship_idx      = SHIP_PB;
+            tile_ship_dir      = ship_dir[5];
+            tile_ship_seg      = ship_seg[5];
             tile_ship_alive    = r_ships_alive[5];
             tile_ship_seg_dmg  = ship_hm[5][ship_seg[5]];
             tile_ship_selected = (!VIEW_MASTER && (r_screen == SCR_PLACEMENT) && (my_sel_gidx == 3'd5));
@@ -339,13 +399,45 @@ module vga_renderer #(
     end
 
     // -------------------------------------------------------------------------
-    // 5. Battlefield Element Geometry (Ships, Markers, Sonar 2x2, Reticle)
+    // 5. Connected Multi-Tile Ship Hull Geometry, Markers, Sonar & Reticle
     // -------------------------------------------------------------------------
-    wire ship_box    = (loc_x >= 5'd4) && (loc_x <= 5'd27) && (loc_y >= 5'd4) && (loc_y <= 5'd27);
-    wire ship_bevel  = (loc_x == 5'd4) || (loc_y == 5'd4);
-    wire ship_sel_bd = tile_ship_selected &&
-                       (((loc_x == 5'd2 || loc_x == 5'd3 || loc_x == 5'd28 || loc_x == 5'd29) && (loc_y >= 5'd2 && loc_y <= 5'd29)) ||
-                        ((loc_y == 5'd2 || loc_y == 5'd3 || loc_y == 5'd28 || loc_y == 5'd29) && (loc_x >= 5'd2 && loc_x <= 5'd29)));
+    wire [1:0] ship_last_seg = (tile_ship_idx == SHIP_BB) ? 2'd2 : 2'd1;
+    wire conn_e = ((tile_ship_dir == DIR_E) && (tile_ship_seg < ship_last_seg)) ||
+                  ((tile_ship_dir == DIR_W) && (tile_ship_seg > 2'd0));
+    wire conn_w = ((tile_ship_dir == DIR_W) && (tile_ship_seg < ship_last_seg)) ||
+                  ((tile_ship_dir == DIR_E) && (tile_ship_seg > 2'd0));
+    wire conn_s = ((tile_ship_dir == DIR_S) && (tile_ship_seg < ship_last_seg)) ||
+                  ((tile_ship_dir == DIR_N) && (tile_ship_seg > 2'd0));
+    wire conn_n = ((tile_ship_dir == DIR_N) && (tile_ship_seg < ship_last_seg)) ||
+                  ((tile_ship_dir == DIR_S) && (tile_ship_seg > 2'd0));
+
+    // Hull bounds: extend seamlessly to 0/31 on connected edges, inset 4..27 on outer edges
+    wire in_hull_x = (conn_w || (loc_x >= 5'd4)) && (conn_e || (loc_x <= 5'd27));
+    wire in_hull_y = (conn_n || (loc_y >= 5'd4)) && (conn_s || (loc_y <= 5'd27));
+    wire ship_box  = in_hull_x && in_hull_y;
+
+    wire ship_bevel_hi   = ship_box && ((!conn_n && (loc_y == 5'd4))  || (!conn_w && (loc_x == 5'd4)));
+    wire ship_bevel_dark = ship_box && ((!conn_s && (loc_y == 5'd27)) || (!conn_e && (loc_x == 5'd27)));
+    wire ship_seam       = ship_box && ((conn_w && (loc_x == 5'd0)) || (conn_n && (loc_y == 5'd0)));
+
+    // Subtle deck detail rails inside the hull
+    wire ship_horiz      = (tile_ship_dir == DIR_E) || (tile_ship_dir == DIR_W);
+    wire ship_deck_line  = ship_box && (
+                           (ship_horiz  && (loc_y == 5'd8  || loc_y == 5'd23) && (conn_w || loc_x >= 5'd8) && (conn_e || loc_x <= 5'd23)) ||
+                           (!ship_horiz && (loc_x == 5'd8  || loc_x == 5'd23) && (conn_n || loc_y >= 5'd8) && (conn_s || loc_y <= 5'd23)));
+
+    // Selection highlight wraps cleanly around the entire connected ship during PLACEMENT
+    wire in_sel_x = (conn_w || (loc_x >= 5'd2)) && (conn_e || (loc_x <= 5'd29));
+    wire in_sel_y = (conn_n || (loc_y >= 5'd2)) && (conn_s || (loc_y <= 5'd29));
+    wire ship_sel_bd = tile_ship_selected && in_sel_x && in_sel_y && !ship_box;
+
+    // Nameplate badge (BB on seg 1 of Battleship, CR/PB on seg 0 of Cruiser/Patrol Boat)
+    wire on_ship_tag_seg = tile_has_ship &&
+                           ((tile_ship_idx == SHIP_BB) ? (tile_ship_seg == 2'd1) : (tile_ship_seg == 2'd0));
+    wire in_ship_tag_box = on_ship_tag_seg && (cur_mark != MARK_HIT) &&
+                           (loc_x >= 5'd7) && (loc_x <= 5'd24) && (loc_y >= 5'd10) && (loc_y <= 5'd21);
+    wire bd_ship_tag_box = in_ship_tag_box &&
+                           ((loc_x == 5'd7) || (loc_x == 5'd24) || (loc_y == 5'd10) || (loc_y == 5'd21));
 
     // Miss dot: octagonal ~radius 5 centered at (16,16)
     wire [4:0] dx_c = (loc_x >= 5'd16) ? (loc_x - 5'd16) : (5'd16 - loc_x);
@@ -369,8 +461,8 @@ module vga_renderer #(
                        ((loc_y == 5'd15 || loc_y == 5'd16) && (loc_x <= 5'd5 || loc_x >= 5'd26)));
 
     // 2x2 Sonar Overlay Box (P1 box in H-N, P2 box in A-G)
-    wire snr_p1_en = (r_sonar_ttl > 2'd0) && r_snr_p1_v && (VIEW_MASTER || !IS_P2);
-    wire snr_p2_en = (r_sonar_ttl > 2'd0) && r_snr_p2_v && (VIEW_MASTER ||  IS_P2);
+    wire snr_p1_en = (r_screen != SCR_MENU) && (r_sonar_ttl > 2'd0) && r_snr_p1_v && (VIEW_MASTER || !IS_P2);
+    wire snr_p2_en = (r_screen != SCR_MENU) && (r_sonar_ttl > 2'd0) && r_snr_p2_v && (VIEW_MASTER ||  IS_P2);
 
     wire [9:0] s1_x0 = GRID_X0 + {1'b0, r_snr_p1_c, 5'b00000};
     wire [9:0] s1_x1 = s1_x0 + 10'd64;
@@ -392,15 +484,112 @@ module vga_renderer #(
                        (pix_x < (s2_x0 + 10'd3)) || (pix_x >= (s2_x1 - 10'd3)) ||
                        (pix_y < (s2_y0 + 10'd3)) || (pix_y >= (s2_y1 - 10'd3)));
 
-    // Center G|H divider (3 px thick bright white line at x = 319..321)
-    wire on_divider = in_grid && (pix_x >= 10'd319) && (pix_x <= 10'd321);
-    wire on_grid_ln = in_grid && ((loc_x == 5'd0) || (loc_y == 5'd0) ||
-                                  (pix_x == (GRID_X1 - 10'd1)) || (pix_y == (GRID_Y1 - 10'd1)));
+    // Center G|H divider (3 px thick bright white line at x = 319..321) + colored half-board frame
+    wire on_divider    = in_grid && (pix_x >= 10'd319) && (pix_x <= 10'd321);
+    wire on_grid_ln    = in_grid && ((loc_x == 5'd0) || (loc_y == 5'd0) ||
+                                     (pix_x == (GRID_X1 - 10'd1)) || (pix_y == (GRID_Y1 - 10'd1)));
+    wire on_p1_frame   = in_grid && (pix_x < 10'd319) &&
+                         ((pix_x == GRID_X0) || (pix_y == GRID_Y0) || (pix_y == (GRID_Y1 - 10'd1)));
+    wire on_p2_frame   = in_grid && (pix_x > 10'd321) &&
+                         ((pix_x == (GRID_X1 - 10'd1)) || (pix_y == GRID_Y0) || (pix_y == (GRID_Y1 - 10'd1)));
 
     // -------------------------------------------------------------------------
-    // 6. Power-of-2 Text Overlay Engine (1x 8x8 cells & 2x 16x16 cells)
+    // 6. Framed Menu Overlay Geometry (active only when r_screen == SCR_MENU)
     // -------------------------------------------------------------------------
-    // Helper: pick character from a 4-bit decimal digit (0..9)
+    wire show_menu = (r_screen == SCR_MENU);
+
+    wire in_menu_card = show_menu && (pix_x >= 10'd120) && (pix_x < 10'd520) &&
+                        (pix_y >= 10'd96) && (pix_y < 10'd320);
+    wire bd_menu_card = in_menu_card && (
+                        (pix_x < 10'd122) || (pix_x >= 10'd518) ||
+                        (pix_y < 10'd98)  || (pix_y >= 10'd318));
+    wire on_menu_hr   = show_menu && (pix_y == 10'd154) && (pix_x >= 10'd144) && (pix_x < 10'd496);
+
+    // Master Menu Mode Buttons (TIMED 15R vs UNLIMITED)
+    wire in_m_btn_t   = show_menu && VIEW_MASTER &&
+                        (pix_x >= 10'd196) && (pix_x < 10'd336) && (pix_y >= 10'd168) && (pix_y < 10'd198);
+    wire bd_m_btn_t   = in_m_btn_t && ((pix_x < 10'd198) || (pix_x >= 10'd334) || (pix_y < 10'd170) || (pix_y >= 10'd196));
+
+    wire in_m_btn_u   = show_menu && VIEW_MASTER &&
+                        (pix_x >= 10'd348) && (pix_x < 10'd488) && (pix_y >= 10'd168) && (pix_y < 10'd198);
+    wire bd_m_btn_u   = in_m_btn_u && ((pix_x < 10'd350) || (pix_x >= 10'd486) || (pix_y < 10'd170) || (pix_y >= 10'd196));
+
+    // Master Menu Start Button
+    wire both_links_ok = r_link_ok_p1 && r_link_ok_p2;
+    wire in_m_btn_go   = show_menu && VIEW_MASTER &&
+                         (pix_x >= 10'd192) && (pix_x < 10'd448) && (pix_y >= 10'd238) && (pix_y < 10'd272);
+    wire bd_m_btn_go   = in_m_btn_go && ((pix_x < 10'd194) || (pix_x >= 10'd446) || (pix_y < 10'd240) || (pix_y >= 10'd270));
+
+    // Slave Menu Live Mode Pill
+    wire in_s_mode_box = show_menu && !VIEW_MASTER &&
+                         (pix_x >= 10'd192) && (pix_x < 10'd448) && (pix_y >= 10'd174) && (pix_y < 10'd204);
+    wire bd_s_mode_box = in_s_mode_box && ((pix_x < 10'd194) || (pix_x >= 10'd446) || (pix_y < 10'd176) || (pix_y >= 10'd202));
+
+    // -------------------------------------------------------------------------
+    // 7. HUD Badges, Fleet HP Pip Bars & Bottom Bar Boxes (zero division)
+    // -------------------------------------------------------------------------
+    // Top-HUD Phase Badge Box (x = 328..455, y = 4..20)
+    wire in_phase_box = (pix_x >= 10'd328) && (pix_x < 10'd456) && (pix_y >= 10'd4) && (pix_y < 10'd20);
+    wire bd_phase_box = in_phase_box && ((pix_x == 10'd328) || (pix_x == 10'd455) || (pix_y == 10'd4) || (pix_y == 10'd19));
+
+    // P1 Fleet HP Bar: 7 blue pips at x = 16..127 (stride 16: fill [0..11], gap [12..15]), y = 40..50
+    wire in_p1_hp_bar = (pix_y >= 10'd40) && (pix_y < 10'd51) &&
+                        (pix_x >= 10'd16) && (pix_x < 10'd128) && (pix_x[3:0] < 4'd12);
+    wire [2:0] p1_pip_idx = (pix_x - 10'd16) >> 4; // 0..6
+    wire p1_pip_lit = ({1'b0, p1_pip_idx} < {1'b0, r_p1_hp});
+
+    // P2 Fleet HP Bar: 7 red pips at x = 192..303 (stride 16), y = 40..50
+    wire in_p2_hp_bar = (pix_y >= 10'd40) && (pix_y < 10'd51) &&
+                        (pix_x >= 10'd192) && (pix_x < 10'd304) && (pix_x[3:0] < 4'd12);
+    wire [2:0] p2_pip_idx = (pix_x - 10'd192) >> 4; // 0..6
+    wire p2_pip_lit = ({1'b0, p2_pip_idx} < {1'b0, r_p2_hp});
+
+    // Top-HUD Right Status Box (x = 384..623, y = 34..54)
+    wire in_rnd_box = (pix_x >= 10'd384) && (pix_x < 10'd624) && (pix_y >= 10'd34) && (pix_y < 10'd54);
+    wire bd_rnd_box = in_rnd_box && ((pix_x == 10'd384) || (pix_x == 10'd623) || (pix_y == 10'd34) || (pix_y == 10'd53));
+
+    // Master Bottom Card Slot Boxes & Charge Progress Box
+    wire in_card0 = VIEW_MASTER && (pix_x >= 10'd24)  && (pix_x < 10'd216) && (pix_y >= 10'd350) && (pix_y < 10'd424);
+    wire bd_card0 = in_card0 && ((pix_x < 10'd26) || (pix_x >= 10'd214) || (pix_y < 10'd352) || (pix_y >= 10'd422));
+
+    wire in_card1 = VIEW_MASTER && (pix_x >= 10'd232) && (pix_x < 10'd424) && (pix_y >= 10'd350) && (pix_y < 10'd424);
+    wire bd_card1 = in_card1 && ((pix_x < 10'd234) || (pix_x >= 10'd422) || (pix_y < 10'd352) || (pix_y >= 10'd422));
+
+    wire in_chg_box = VIEW_MASTER && (pix_x >= 10'd440) && (pix_x < 10'd616) && (pix_y >= 10'd350) && (pix_y < 10'd424);
+    wire bd_chg_box = in_chg_box && ((pix_x < 10'd442) || (pix_x >= 10'd614) || (pix_y < 10'd352) || (pix_y >= 10'd422));
+    wire in_chg_p0  = VIEW_MASTER && (pix_x >= 10'd460) && (pix_x < 10'd520) && (pix_y >= 10'd384) && (pix_y < 10'd406);
+    wire in_chg_p1  = VIEW_MASTER && (pix_x >= 10'd536) && (pix_x < 10'd596) && (pix_y >= 10'd384) && (pix_y < 10'd406);
+    wire slots_full = (r_slot0 != SKILL_EMPTY) && (r_slot1 != SKILL_EMPTY);
+
+    // Slave Placement Action Pills (shown when !VIEW_MASTER && SCR_PLACEMENT && link_ok)
+    wire show_s_place_bar = !VIEW_MASTER && (r_screen == SCR_PLACEMENT) && r_link_ok_p1;
+    wire in_sp_b0 = show_s_place_bar && (pix_x >= 10'd48)  && (pix_x < 10'd224) && (pix_y >= 10'd356) && (pix_y < 10'd396);
+    wire bd_sp_b0 = in_sp_b0 && ((pix_x < 10'd50)  || (pix_x >= 10'd222) || (pix_y < 10'd358) || (pix_y >= 10'd394));
+
+    wire in_sp_b1 = show_s_place_bar && (pix_x >= 10'd240) && (pix_x < 10'd400) && (pix_y >= 10'd356) && (pix_y < 10'd396);
+    wire bd_sp_b1 = in_sp_b1 && ((pix_x < 10'd242) || (pix_x >= 10'd398) || (pix_y < 10'd358) || (pix_y >= 10'd394));
+
+    wire in_sp_b2 = show_s_place_bar && (pix_x >= 10'd416) && (pix_x < 10'd592) && (pix_y >= 10'd356) && (pix_y < 10'd396);
+    wire bd_sp_b2 = in_sp_b2 && ((pix_x < 10'd418) || (pix_x >= 10'd590) || (pix_y < 10'd358) || (pix_y >= 10'd394));
+
+    // Slave General Banner Box (BATTLE / VICTORY / MENU / LINK LOST)
+    wire in_s_ban = !VIEW_MASTER && !show_s_place_bar &&
+                    (pix_x >= 10'd48) && (pix_x < 10'd592) && (pix_y >= 10'd354) && (pix_y < 10'd410);
+    wire bd_s_ban = in_s_ban && ((pix_x < 10'd50) || (pix_x >= 10'd590) || (pix_y < 10'd356) || (pix_y >= 10'd408));
+
+    // Bottom Left Coordinate / Role Badge Pill (x = 48..167, y = 438..462)
+    wire in_foot_pill = (pix_x >= 10'd48) && (pix_x < 10'd168) && (pix_y >= 10'd438) && (pix_y < 10'd462);
+    wire bd_foot_pill = in_foot_pill && ((pix_x == 10'd48) || (pix_x == 10'd167) || (pix_y == 10'd438) || (pix_y == 10'd461));
+
+    // Freeze side strips beside P1 (x=88..93) and P2 (x=546..551)
+    wire on_frz_p1_strip = (r_screen != SCR_MENU) && r_freeze_p1 && (pix_y >= GRID_Y0) && (pix_y < GRID_Y1) &&
+                           (pix_x >= 10'd88) && (pix_x < 10'd94);
+    wire on_frz_p2_strip = (r_screen != SCR_MENU) && r_freeze_p2 && (pix_y >= GRID_Y0) && (pix_y < GRID_Y1) &&
+                           (pix_x >= 10'd546) && (pix_x < 10'd552);
+
+    // -------------------------------------------------------------------------
+    // 8. Shared 5x7 Text Overlay Engine (1x 8x8 cells & 2x 16x16 cells)
+    // -------------------------------------------------------------------------
     function [6:0] dig_char;
         input [3:0] d;
         begin
@@ -408,7 +597,6 @@ module vga_renderer #(
         end
     endfunction
 
-    // Helper: skill name char at position 0..7 (8 chars max)
     function [6:0] skill_char;
         input [2:0] sk;
         input [2:0] pos;
@@ -440,7 +628,6 @@ module vga_renderer #(
         end
     endfunction
 
-    // Helper: skill accent color
     function [11:0] skill_color;
         input [2:0] sk;
         begin
@@ -449,282 +636,622 @@ module vga_renderer #(
                 SKILL_FREEZE:   skill_color = COL_FREEZE;
                 SKILL_RECOVERY: skill_color = COL_GREEN;
                 SKILL_SONAR:    skill_color = COL_SONAR_DET;
-                default:        skill_color = COL_GRAY;
+                default:        skill_color = COL_DIM_GRAY;
             endcase
         end
     endfunction
 
-    // Rounds tens/ones without division
     wire [3:0] rnd_tens = (r_rounds_left >= 4'd10) ? 4'd1 : 4'd0;
     wire [3:0] rnd_ones = (r_rounds_left >= 4'd10) ? (r_rounds_left - 4'd10) : r_rounds_left;
+    wire my_turn_now    = (IS_P2 && (r_turn == TURN_P2)) || (!IS_P2 && (r_turn == TURN_P1));
 
-    // Select active character, font (row, col), and text color across screen zones
     reg [6:0]  txt_char;
     reg [2:0]  txt_row;
     reg [2:0]  txt_col;
     reg        txt_en;
     reg [11:0] txt_color;
 
-    wire [5:0] c16 = pix_x[9:4]; // 0..39 (16 px cell index)
-    wire [6:0] c8  = pix_x[9:3]; // 0..79 ( 8 px cell index)
+    wire [5:0] c16 = pix_x[9:4]; // 0..39 (16 px pitch)
+    wire [6:0] c8  = pix_x[9:3]; // 0..79 ( 8 px pitch)
+
+    // Centered Menu Title helper (x = 200..439, 15 chars x 16 px = 240 px)
+    wire [9:0] mt_dx  = pix_x - 10'd200;
+    wire [3:0] mt_ch  = mt_dx[7:4];
+
+    // Centered Menu 1x row helper (relative to x = 144, 8 px pitch: cols 0..43)
+    wire [9:0] m8_dx  = pix_x - 10'd144;
+    wire [5:0] m8_c   = m8_dx[8:3];
 
     always @(*) begin
         txt_char  = 7'd32;
         txt_row   = 3'd0;
-        txt_col   = 3'd7; // out of 0..4 => blank
+        txt_col   = 3'd7;
         txt_en    = 1'b0;
         txt_color = COL_WHITE;
 
-        // ----- Zone A: Top HUD Line 1 (2x scale, y = 8..21, 16 px pitch) -----
-        if ((pix_y >= 10'd8) && (pix_y < 10'd22)) begin
-            if ((pix_x[3:1] >= 3'd1) && (pix_x[3:1] <= 3'd5)) begin
+        // ----- Zone A: Top HUD Line 1 (1x scale, y = 9..15, 8 px pitch) -----
+        if ((pix_y >= 10'd9) && (pix_y < 10'd16)) begin
+            if ((pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
                 txt_en  = 1'b1;
-                txt_row = (pix_y - 10'd8) >> 1;
-                txt_col = pix_x[3:1] - 3'd1;
+                txt_row = pix_y - 10'd9;
+                txt_col = pix_x[2:0] - 3'd1;
 
-                // Left: Screen Phase (cols 1..9)
-                if ((c16 >= 6'd1) && (c16 <= 6'd9)) begin
-                    txt_color = COL_CYAN;
-                    case (r_screen)
-                        SCR_MENU: case (c16)
-                            6'd1: txt_char = "M"; 6'd2: txt_char = "E"; 6'd3: txt_char = "N"; 6'd4: txt_char = "U";
-                            default: txt_char = " ";
-                        endcase
-                        SCR_PLACEMENT: case (c16)
-                            6'd1: txt_char = "P"; 6'd2: txt_char = "L"; 6'd3: txt_char = "A"; 6'd4: txt_char = "C";
-                            6'd5: txt_char = "E"; 6'd6: txt_char = "M"; 6'd7: txt_char = "E"; 6'd8: txt_char = "N";
-                            6'd9: txt_char = "T"; default: txt_char = " ";
-                        endcase
-                        SCR_BATTLE: case (c16)
-                            6'd1: txt_char = "B"; 6'd2: txt_char = "A"; 6'd3: txt_char = "T";
-                            6'd4: txt_char = "T"; 6'd5: txt_char = "L"; 6'd6: txt_char = "E";
-                            default: txt_char = " ";
-                        endcase
-                        SCR_VICTORY: begin
-                            txt_color = COL_AMBER;
-                            case (c16)
-                                6'd1: txt_char = "V"; 6'd2: txt_char = "I"; 6'd3: txt_char = "C"; 6'd4: txt_char = "T";
-                                6'd5: txt_char = "O"; 6'd6: txt_char = "R"; 6'd7: txt_char = "Y"; 6'd8: txt_char = "!";
-                                default: txt_char = " ";
-                            endcase
-                        end
+                // Title: BATTLESHIP PLUS (cols 2..16)
+                if ((c8 >= 7'd2) && (c8 <= 7'd16)) begin
+                    txt_color = COL_AMBER;
+                    case (c8)
+                        7'd2:  txt_char = "B"; 7'd3:  txt_char = "A"; 7'd4:  txt_char = "T";
+                        7'd5:  txt_char = "T"; 7'd6:  txt_char = "L"; 7'd7:  txt_char = "E";
+                        7'd8:  txt_char = "S"; 7'd9:  txt_char = "H"; 7'd10: txt_char = "I";
+                        7'd11: txt_char = "P"; 7'd13: txt_char = "P"; 7'd14: txt_char = "L";
+                        7'd15: txt_char = "U"; 7'd16: txt_char = "S";
                         default: txt_char = " ";
                     endcase
                 end
-                // Center: Turn / Mode / Winner (cols 15..24)
-                else if ((c16 >= 6'd15) && (c16 <= 6'd24)) begin
+                // Board Role Tag (cols 19..34)
+                else if ((c8 >= 7'd19) && (c8 <= 7'd34)) begin
+                    txt_color = COL_THEME;
+                    if (VIEW_MASTER) begin
+                        case (c8)
+                            7'd19: txt_char = "M"; 7'd20: txt_char = "A"; 7'd21: txt_char = "S";
+                            7'd22: txt_char = "T"; 7'd23: txt_char = "E"; 7'd24: txt_char = "R";
+                            7'd26: txt_char = "("; 7'd27: txt_char = "3"; 7'd28: txt_char = "P";
+                            7'd29: txt_char = ")"; default: txt_char = " ";
+                        endcase
+                    end else if (!IS_P2) begin
+                        case (c8)
+                            7'd19: txt_char = "P"; 7'd20: txt_char = "1"; 7'd22: txt_char = "B";
+                            7'd23: txt_char = "L"; 7'd24: txt_char = "U"; 7'd25: txt_char = "E";
+                            7'd27: txt_char = "("; 7'd28: txt_char = "A"; 7'd29: txt_char = "-";
+                            7'd30: txt_char = "G"; 7'd31: txt_char = ")"; default: txt_char = " ";
+                        endcase
+                    end else begin
+                        case (c8)
+                            7'd19: txt_char = "P"; 7'd20: txt_char = "2"; 7'd22: txt_char = "R";
+                            7'd23: txt_char = "E"; 7'd24: txt_char = "D"; 7'd26: txt_char = "(";
+                            7'd27: txt_char = "H"; 7'd28: txt_char = "-"; 7'd29: txt_char = "N";
+                            7'd30: txt_char = ")"; default: txt_char = " ";
+                        endcase
+                    end
+                end
+                // Center-Right Framed Phase Badge (cols 42..55 inside x=328..455)
+                else if ((c8 >= 7'd42) && (c8 <= 7'd55)) begin
                     case (r_screen)
                         SCR_MENU: begin
                             txt_color = COL_WHITE;
-                            if (r_round_lim_en) begin
-                                case (c16)
-                                    6'd15: txt_char = "T"; 6'd16: txt_char = "I"; 6'd17: txt_char = "M";
-                                    6'd18: txt_char = "E"; 6'd19: txt_char = "D"; 6'd20: txt_char = " ";
-                                    6'd21: txt_char = "1"; 6'd22: txt_char = "5"; 6'd23: txt_char = "R";
-                                    default: txt_char = " ";
-                                endcase
-                            end else begin
-                                case (c16)
-                                    6'd15: txt_char = "U"; 6'd16: txt_char = "N"; 6'd17: txt_char = "L";
-                                    6'd18: txt_char = "I"; 6'd19: txt_char = "M"; 6'd20: txt_char = "I";
-                                    6'd21: txt_char = "T"; 6'd22: txt_char = "E"; 6'd23: txt_char = "D";
-                                    default: txt_char = " ";
-                                endcase
-                            end
+                            case (c8)
+                                7'd44: txt_char = "M"; 7'd45: txt_char = "A"; 7'd46: txt_char = "I"; 7'd47: txt_char = "N";
+                                7'd49: txt_char = "M"; 7'd50: txt_char = "E"; 7'd51: txt_char = "N"; 7'd52: txt_char = "U";
+                                default: txt_char = " ";
+                            endcase
                         end
                         SCR_PLACEMENT: begin
-                            txt_color = COL_GREEN;
-                            case (c16)
-                                6'd15: txt_char = "1"; 6'd16: txt_char = ":";
-                                6'd17: txt_char = r_p1_ready ? "O" : ".";
-                                6'd18: txt_char = r_p1_ready ? "K" : ".";
-                                6'd20: txt_char = "2"; 6'd21: txt_char = ":";
-                                6'd22: txt_char = r_p2_ready ? "O" : ".";
-                                6'd23: txt_char = r_p2_ready ? "K" : ".";
-                                default: txt_char = " ";
+                            txt_color = COL_CYAN;
+                            case (c8)
+                                7'd44: txt_char = "D"; 7'd45: txt_char = "E"; 7'd46: txt_char = "P"; 7'd47: txt_char = "L";
+                                7'd48: txt_char = "O"; 7'd49: txt_char = "Y"; 7'd50: txt_char = "I"; 7'd51: txt_char = "N";
+                                7'd52: txt_char = "G"; default: txt_char = " ";
                             endcase
                         end
                         SCR_BATTLE: begin
                             txt_color = (r_turn == TURN_P1) ? COL_CYAN : COL_AMBER;
-                            case (c16)
-                                6'd16: txt_char = "P";
-                                6'd17: txt_char = (r_turn == TURN_P1) ? "1" : ((r_turn == TURN_P2) ? "2" : "-");
-                                6'd19: txt_char = "T"; 6'd20: txt_char = "U"; 6'd21: txt_char = "R"; 6'd22: txt_char = "N";
+                            case (c8)
+                                7'd45: txt_char = "P";
+                                7'd46: txt_char = (r_turn == TURN_P1) ? "1" : ((r_turn == TURN_P2) ? "2" : "-");
+                                7'd48: txt_char = "T"; 7'd49: txt_char = "U"; 7'd50: txt_char = "R"; 7'd51: txt_char = "N";
                                 default: txt_char = " ";
                             endcase
                         end
-                        SCR_VICTORY: begin
+                        default: begin
                             txt_color = COL_AMBER;
-                            if (r_winner == WIN_DRAW) begin
-                                case (c16)
-                                    6'd17: txt_char = "D"; 6'd18: txt_char = "R"; 6'd19: txt_char = "A";
-                                    6'd20: txt_char = "W"; 6'd21: txt_char = "!"; default: txt_char = " ";
-                                endcase
-                            end else begin
-                                case (c16)
-                                    6'd16: txt_char = "P";
-                                    6'd17: txt_char = (r_winner == WIN_P1) ? "1" : "2";
-                                    6'd19: txt_char = "W"; 6'd20: txt_char = "I"; 6'd21: txt_char = "N";
-                                    6'd22: txt_char = "S"; 6'd23: txt_char = "!"; default: txt_char = " ";
-                                endcase
-                            end
+                            case (c8)
+                                7'd44: txt_char = "V"; 7'd45: txt_char = "I"; 7'd46: txt_char = "C"; 7'd47: txt_char = "T";
+                                7'd48: txt_char = "O"; 7'd49: txt_char = "R"; 7'd50: txt_char = "Y"; 7'd51: txt_char = "!";
+                                default: txt_char = " ";
+                            endcase
                         end
-                        default: txt_char = " ";
                     endcase
                 end
-                // Right: Rounds Left (cols 32..38)
-                else if ((c16 >= 6'd32) && (c16 <= 6'd38)) begin
-                    txt_color = COL_WHITE;
-                    if (r_round_lim_en) begin
-                        case (c16)
-                            6'd32: txt_char = "R"; 6'd33: txt_char = "N"; 6'd34: txt_char = "D"; 6'd35: txt_char = ":";
-                            6'd36: txt_char = dig_char(rnd_tens);
-                            6'd37: txt_char = dig_char(rnd_ones);
-                            default: txt_char = " ";
-                        endcase
-                    end else begin
-                        case (c16)
-                            6'd33: txt_char = "U"; 6'd34: txt_char = "N"; 6'd35: txt_char = "L";
-                            6'd36: txt_char = "I"; 6'd37: txt_char = "M";
-                            default: txt_char = " ";
-                        endcase
-                    end
-                end
-            end
-        end
-
-        // ----- Zone B: Top HUD Line 2 (1x scale, y = 34..40, 8 px pitch) -----
-        else if ((pix_y >= 10'd34) && (pix_y < 10'd41)) begin
-            if ((pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
-                txt_en  = 1'b1;
-                txt_row = pix_y - 10'd34;
-                txt_col = pix_x[2:0] - 3'd1;
-
-                // Left: P1 HP:X/7 + FROZEN
-                if ((c8 >= 7'd2) && (c8 <= 7'd22)) begin
-                    txt_color = (c8 >= 7'd13) ? COL_FREEZE : COL_CYAN;
-                    case (c8)
-                        7'd2: txt_char = "P"; 7'd3: txt_char = "1"; 7'd5: txt_char = "H"; 7'd6: txt_char = "P";
-                        7'd7: txt_char = ":"; 7'd8: txt_char = dig_char({1'b0, r_p1_hp});
-                        7'd9: txt_char = "/"; 7'd10: txt_char = "7";
-                        7'd13: txt_char = r_freeze_p1 ? "F" : " ";
-                        7'd14: txt_char = r_freeze_p1 ? "R" : " ";
-                        7'd15: txt_char = r_freeze_p1 ? "O" : " ";
-                        7'd16: txt_char = r_freeze_p1 ? "Z" : " ";
-                        7'd17: txt_char = r_freeze_p1 ? "E" : " ";
-                        7'd18: txt_char = r_freeze_p1 ? "N" : " ";
-                        default: txt_char = " ";
-                    endcase
-                end
-                // Center: Link Status (cols 32..48)
-                else if ((c8 >= 7'd32) && (c8 <= 7'd48)) begin
+                // Far-Right Link Status (cols 61..77)
+                else if ((c8 >= 7'd61) && (c8 <= 7'd77)) begin
                     if (VIEW_MASTER) begin
-                        txt_color = (c8 <= 7'd37) ? COL_WHITE :
-                                    ((c8 <= 7'd42) ? (r_link_ok_p1 ? COL_GREEN : COL_RED) :
+                        txt_color = (c8 <= 7'd65) ? COL_GRAY :
+                                    ((c8 <= 7'd71) ? (r_link_ok_p1 ? COL_GREEN : COL_RED) :
                                                      (r_link_ok_p2 ? COL_GREEN : COL_RED));
                         case (c8)
-                            7'd32: txt_char = "M"; 7'd33: txt_char = "S"; 7'd34: txt_char = "T"; 7'd35: txt_char = "R";
-                            7'd38: txt_char = "1"; 7'd39: txt_char = ":";
-                            7'd40: txt_char = r_link_ok_p1 ? "O" : "-";
-                            7'd41: txt_char = r_link_ok_p1 ? "K" : "-";
-                            7'd44: txt_char = "2"; 7'd45: txt_char = ":";
-                            7'd46: txt_char = r_link_ok_p2 ? "O" : "-";
-                            7'd47: txt_char = r_link_ok_p2 ? "K" : "-";
+                            7'd61: txt_char = "L"; 7'd62: txt_char = "N"; 7'd63: txt_char = "K";
+                            7'd66: txt_char = "1"; 7'd67: txt_char = ":";
+                            7'd68: txt_char = r_link_ok_p1 ? "O" : "-";
+                            7'd69: txt_char = r_link_ok_p1 ? "K" : "-";
+                            7'd72: txt_char = "2"; 7'd73: txt_char = ":";
+                            7'd74: txt_char = r_link_ok_p2 ? "O" : "-";
+                            7'd75: txt_char = r_link_ok_p2 ? "K" : "-";
                             default: txt_char = " ";
                         endcase
                     end else begin
-                        txt_color = (c8 <= 7'd36) ? COL_WHITE : (r_link_ok_p1 ? COL_GREEN : COL_RED);
+                        txt_color = (c8 <= 7'd70) ? COL_GRAY : (r_link_ok_p1 ? COL_GREEN : COL_RED);
                         case (c8)
-                            7'd34: txt_char = "P"; 7'd35: txt_char = IS_P2 ? "2" : "1";
-                            7'd38: txt_char = "L"; 7'd39: txt_char = "I"; 7'd40: txt_char = "N"; 7'd41: txt_char = "K";
-                            7'd42: txt_char = ":";
-                            7'd43: txt_char = r_link_ok_p1 ? "O" : "L";
-                            7'd44: txt_char = r_link_ok_p1 ? "K" : "O";
-                            7'd45: txt_char = r_link_ok_p1 ? " " : "S";
-                            7'd46: txt_char = r_link_ok_p1 ? " " : "T";
+                            7'd66: txt_char = "L"; 7'd67: txt_char = "I"; 7'd68: txt_char = "N";
+                            7'd69: txt_char = "K"; 7'd70: txt_char = ":";
+                            7'd71: txt_char = r_link_ok_p1 ? "O" : "L";
+                            7'd72: txt_char = r_link_ok_p1 ? "K" : "O";
+                            7'd73: txt_char = r_link_ok_p1 ? " " : "S";
+                            7'd74: txt_char = r_link_ok_p1 ? " " : "T";
                             default: txt_char = " ";
                         endcase
                     end
                 end
-                // Right: P2 HP:X/7 + FROZEN
-                else if ((c8 >= 7'd58) && (c8 <= 7'd77)) begin
-                    txt_color = (c8 >= 7'd69) ? COL_FREEZE : COL_AMBER;
+            end
+        end
+
+        // ----- Zone B: Top HUD Line 2 (1x scale, y = 26..32, 8 px pitch) -----
+        else if ((pix_y >= 10'd26) && (pix_y < 10'd33)) begin
+            if ((pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
+                txt_en  = 1'b1;
+                txt_row = pix_y - 10'd26;
+                txt_col = pix_x[2:0] - 3'd1;
+
+                // P1 FLEET X/7 [FRZ] (cols 2..20)
+                if ((c8 >= 7'd2) && (c8 <= 7'd20)) begin
+                    txt_color = (c8 >= 7'd15) ? COL_FREEZE : COL_THEME_P1;
                     case (c8)
-                        7'd58: txt_char = "P"; 7'd59: txt_char = "2"; 7'd61: txt_char = "H"; 7'd62: txt_char = "P";
-                        7'd63: txt_char = ":"; 7'd64: txt_char = dig_char({1'b0, r_p2_hp});
-                        7'd65: txt_char = "/"; 7'd66: txt_char = "7";
-                        7'd69: txt_char = r_freeze_p2 ? "F" : " ";
-                        7'd70: txt_char = r_freeze_p2 ? "R" : " ";
-                        7'd71: txt_char = r_freeze_p2 ? "O" : " ";
-                        7'd72: txt_char = r_freeze_p2 ? "Z" : " ";
-                        7'd73: txt_char = r_freeze_p2 ? "E" : " ";
-                        7'd74: txt_char = r_freeze_p2 ? "N" : " ";
+                        7'd2:  txt_char = "P"; 7'd3:  txt_char = "1"; 7'd5:  txt_char = "F";
+                        7'd6:  txt_char = "L"; 7'd7:  txt_char = "E"; 7'd8:  txt_char = "E";
+                        7'd9:  txt_char = "T"; 7'd11: txt_char = dig_char({1'b0, r_p1_hp});
+                        7'd12: txt_char = "/"; 7'd13: txt_char = "7";
+                        7'd15: txt_char = r_freeze_p1 ? "F" : " ";
+                        7'd16: txt_char = r_freeze_p1 ? "R" : " ";
+                        7'd17: txt_char = r_freeze_p1 ? "Z" : " ";
+                        default: txt_char = " ";
+                    endcase
+                end
+                // P2 FLEET X/7 [FRZ] (cols 24..42)
+                else if ((c8 >= 7'd24) && (c8 <= 7'd42)) begin
+                    txt_color = (c8 >= 7'd37) ? COL_FREEZE : COL_THEME_P2;
+                    case (c8)
+                        7'd24: txt_char = "P"; 7'd25: txt_char = "2"; 7'd27: txt_char = "F";
+                        7'd28: txt_char = "L"; 7'd29: txt_char = "E"; 7'd30: txt_char = "E";
+                        7'd31: txt_char = "T"; 7'd33: txt_char = dig_char({1'b0, r_p2_hp});
+                        7'd34: txt_char = "/"; 7'd35: txt_char = "7";
+                        7'd37: txt_char = r_freeze_p2 ? "F" : " ";
+                        7'd38: txt_char = r_freeze_p2 ? "R" : " ";
+                        7'd39: txt_char = r_freeze_p2 ? "Z" : " ";
                         default: txt_char = " ";
                     endcase
                 end
             end
         end
 
-        // ----- Zone C: Column Labels A..N (y = 66..72, centered over 32 px columns) -----
-        else if ((pix_y >= 10'd66) && (pix_y < 10'd73) && (pix_x >= GRID_X0) && (pix_x < GRID_X1)) begin
+        // ----- Zone B2: Top HUD Right Status Pill Text (1x scale, y = 41..47, cols 49..76) -----
+        else if ((pix_y >= 10'd41) && (pix_y < 10'd48) && (c8 >= 7'd49) && (c8 <= 7'd76)) begin
+            if ((pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
+                txt_en  = 1'b1;
+                txt_row = pix_y - 10'd41;
+                txt_col = pix_x[2:0] - 3'd1;
+                case (r_screen)
+                    SCR_MENU: begin
+                        txt_color = COL_WHITE;
+                        if (r_round_lim_en) begin
+                            case (c8)
+                                7'd55: txt_char = "M"; 7'd56: txt_char = "O"; 7'd57: txt_char = "D"; 7'd58: txt_char = "E";
+                                7'd59: txt_char = ":"; 7'd61: txt_char = "T"; 7'd62: txt_char = "I"; 7'd63: txt_char = "M";
+                                7'd64: txt_char = "E"; 7'd65: txt_char = "D"; 7'd67: txt_char = "1"; 7'd68: txt_char = "5";
+                                7'd69: txt_char = "R"; default: txt_char = " ";
+                            endcase
+                        end else begin
+                            case (c8)
+                                7'd55: txt_char = "M"; 7'd56: txt_char = "O"; 7'd57: txt_char = "D"; 7'd58: txt_char = "E";
+                                7'd59: txt_char = ":"; 7'd61: txt_char = "U"; 7'd62: txt_char = "N"; 7'd63: txt_char = "L";
+                                7'd64: txt_char = "I"; 7'd65: txt_char = "M"; 7'd66: txt_char = "I"; 7'd67: txt_char = "T";
+                                7'd68: txt_char = "E"; 7'd69: txt_char = "D"; default: txt_char = " ";
+                            endcase
+                        end
+                    end
+                    SCR_PLACEMENT: begin
+                        txt_color = (c8 <= 7'd63) ? (r_p1_ready ? COL_GREEN : COL_GRAY) :
+                                                    (r_p2_ready ? COL_GREEN : COL_GRAY);
+                        case (c8)
+                            7'd53: txt_char = "P"; 7'd54: txt_char = "1"; 7'd55: txt_char = ":";
+                            7'd56: txt_char = r_p1_ready ? "R" : ".";
+                            7'd57: txt_char = r_p1_ready ? "E" : ".";
+                            7'd58: txt_char = r_p1_ready ? "A" : ".";
+                            7'd59: txt_char = r_p1_ready ? "D" : ".";
+                            7'd60: txt_char = r_p1_ready ? "Y" : ".";
+                            7'd65: txt_char = "P"; 7'd66: txt_char = "2"; 7'd67: txt_char = ":";
+                            7'd68: txt_char = r_p2_ready ? "R" : ".";
+                            7'd69: txt_char = r_p2_ready ? "E" : ".";
+                            7'd70: txt_char = r_p2_ready ? "A" : ".";
+                            7'd71: txt_char = r_p2_ready ? "D" : ".";
+                            7'd72: txt_char = r_p2_ready ? "Y" : ".";
+                            default: txt_char = " ";
+                        endcase
+                    end
+                    SCR_BATTLE: begin
+                        txt_color = COL_WHITE;
+                        if (r_round_lim_en) begin
+                            case (c8)
+                                7'd55: txt_char = "R"; 7'd56: txt_char = "O"; 7'd57: txt_char = "U";
+                                7'd58: txt_char = "N"; 7'd59: txt_char = "D"; 7'd60: txt_char = "S";
+                                7'd62: txt_char = "L"; 7'd63: txt_char = "E"; 7'd64: txt_char = "F";
+                                7'd65: txt_char = "T"; 7'd66: txt_char = ":";
+                                7'd68: txt_char = dig_char(rnd_tens);
+                                7'd69: txt_char = dig_char(rnd_ones);
+                                default: txt_char = " ";
+                            endcase
+                        end else begin
+                            case (c8)
+                                7'd56: txt_char = "U"; 7'd57: txt_char = "N"; 7'd58: txt_char = "L";
+                                7'd59: txt_char = "I"; 7'd60: txt_char = "M"; 7'd61: txt_char = "I";
+                                7'd62: txt_char = "T"; 7'd63: txt_char = "E"; 7'd64: txt_char = "D";
+                                7'd66: txt_char = "M"; 7'd67: txt_char = "O"; 7'd68: txt_char = "D";
+                                7'd69: txt_char = "E"; default: txt_char = " ";
+                            endcase
+                        end
+                    end
+                    default: begin
+                        txt_color = COL_AMBER;
+                        if (r_winner == WIN_DRAW) begin
+                            case (c8)
+                                7'd56: txt_char = "R"; 7'd57: txt_char = "E"; 7'd58: txt_char = "S";
+                                7'd59: txt_char = "U"; 7'd60: txt_char = "L"; 7'd61: txt_char = "T";
+                                7'd62: txt_char = ":"; 7'd64: txt_char = "D"; 7'd65: txt_char = "R";
+                                7'd66: txt_char = "A"; 7'd67: txt_char = "W"; 7'd68: txt_char = "!";
+                                default: txt_char = " ";
+                            endcase
+                        end else begin
+                            case (c8)
+                                7'd54: txt_char = "W"; 7'd55: txt_char = "I"; 7'd56: txt_char = "N";
+                                7'd57: txt_char = "N"; 7'd58: txt_char = "E"; 7'd59: txt_char = "R";
+                                7'd60: txt_char = ":"; 7'd62: txt_char = "P";
+                                7'd63: txt_char = (r_winner == WIN_P1) ? "1" : "2";
+                                7'd65: txt_char = "F"; 7'd66: txt_char = "L"; 7'd67: txt_char = "E";
+                                7'd68: txt_char = "E"; 7'd69: txt_char = "T"; 7'd70: txt_char = "!";
+                                default: txt_char = " ";
+                            endcase
+                        end
+                    end
+                endcase
+            end
+        end
+
+        // ----- Zone C: Column Labels A..N (y = 67..73, centered over 32 px columns) -----
+        else if ((pix_y >= 10'd67) && (pix_y < 10'd74) && (pix_x >= GRID_X0) && (pix_x < GRID_X1)) begin
             if ((loc_x >= 5'd13) && (loc_x <= 5'd17)) begin
                 txt_en    = 1'b1;
-                txt_row   = pix_y - 10'd66;
+                txt_row   = pix_y - 10'd67;
                 txt_col   = loc_x - 5'd13;
                 txt_char  = 7'd65 + {3'd0, tile_col}; // 'A'..'N'
-                txt_color = (tile_col < 4'd7) ? COL_CYAN : COL_AMBER;
+                txt_color = (tile_col < 4'd7) ? COL_THEME_P1 : COL_THEME_P2;
             end
         end
 
         // ----- Zone D: Row Labels 1..8 (left x=76..80 & right x=558..562) -----
-        else if ((pix_y >= GRID_Y0) && (pix_y < GRID_Y1) && (loc_y >= 5'd12) && (loc_y <= 5'd18)) begin
-            if ((pix_x >= 10'd76) && (pix_x <= 10'd80)) begin
-                txt_en    = 1'b1;
-                txt_row   = loc_y - 5'd12;
+        else if ((pix_y >= GRID_Y0) && (pix_y < GRID_Y1) && (loc_y >= 5'd12) && (loc_y <= 5'd18) &&
+                 (((pix_x >= 10'd76) && (pix_x <= 10'd80)) || ((pix_x >= 10'd558) && (pix_x <= 10'd562)))) begin
+            txt_en  = 1'b1;
+            txt_row = loc_y - 5'd12;
+            txt_char = 7'd49 + {4'd0, tile_row}; // '1'..'8'
+            if (pix_x <= 10'd80) begin
                 txt_col   = pix_x - 10'd76;
-                txt_char  = 7'd49 + {4'd0, tile_row}; // '1'..'8'
-                txt_color = COL_CYAN;
-            end else if ((pix_x >= 10'd558) && (pix_x <= 10'd562)) begin
-                txt_en    = 1'b1;
-                txt_row   = loc_y - 5'd12;
+                txt_color = COL_THEME_P1;
+            end else begin
                 txt_col   = pix_x - 10'd558;
-                txt_char  = 7'd49 + {4'd0, tile_row}; // '1'..'8'
-                txt_color = COL_AMBER;
+                txt_color = COL_THEME_P2;
             end
         end
 
-        // ----- Zone E: Bottom Bar (Master Skill Cards OR Slave Event Banner) -----
+        // ----- Zone M: Framed MENU Overlay Text (inside grid when SCR_MENU) -----
+        else if (show_menu && in_menu_card) begin
+            // M1: Big 2x Title "BATTLESHIP PLUS" (y = 112..125, x = 200..439)
+            if ((pix_y >= 10'd112) && (pix_y < 10'd126) && (pix_x >= 10'd200) && (pix_x < 10'd440)) begin
+                if ((mt_dx[3:1] >= 3'd1) && (mt_dx[3:1] <= 3'd5)) begin
+                    txt_en    = 1'b1;
+                    txt_row   = (pix_y - 10'd112) >> 1;
+                    txt_col   = mt_dx[3:1] - 3'd1;
+                    txt_color = COL_AMBER;
+                    case (mt_ch)
+                        4'd0:  txt_char = "B"; 4'd1:  txt_char = "A"; 4'd2:  txt_char = "T";
+                        4'd3:  txt_char = "T"; 4'd4:  txt_char = "L"; 4'd5:  txt_char = "E";
+                        4'd6:  txt_char = "S"; 4'd7:  txt_char = "H"; 4'd8:  txt_char = "I";
+                        4'd9:  txt_char = "P"; 4'd11: txt_char = "P"; 4'd12: txt_char = "L";
+                        4'd13: txt_char = "U"; 4'd14: txt_char = "S";
+                        default: txt_char = " ";
+                    endcase
+                end
+            end
+            // M2: Subtitle line (1x, y = 138..144, x = 144..495)
+            else if ((pix_y >= 10'd138) && (pix_y < 10'd145) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
+                if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
+                    txt_en  = 1'b1;
+                    txt_row = pix_y - 10'd138;
+                    txt_col = m8_dx[2:0] - 3'd1;
+                    if (VIEW_MASTER) begin
+                        txt_color = COL_CYAN;
+                        // "14X8 3-BOARD FPGA NAVAL BATTLE" (30 chars, cols 7..36)
+                        case (m8_c)
+                            6'd7:  txt_char = "1"; 6'd8:  txt_char = "4"; 6'd9:  txt_char = "X"; 6'd10: txt_char = "8";
+                            6'd12: txt_char = "3"; 6'd13: txt_char = "-"; 6'd14: txt_char = "B"; 6'd15: txt_char = "O";
+                            6'd16: txt_char = "A"; 6'd17: txt_char = "R"; 6'd18: txt_char = "D"; 6'd20: txt_char = "F";
+                            6'd21: txt_char = "P"; 6'd22: txt_char = "G"; 6'd23: txt_char = "A"; 6'd25: txt_char = "N";
+                            6'd26: txt_char = "A"; 6'd27: txt_char = "V"; 6'd28: txt_char = "A"; 6'd29: txt_char = "L";
+                            6'd31: txt_char = "B"; 6'd32: txt_char = "A"; 6'd33: txt_char = "T"; 6'd34: txt_char = "T";
+                            6'd35: txt_char = "L"; 6'd36: txt_char = "E"; default: txt_char = " ";
+                        endcase
+                    end else if (!IS_P2) begin
+                        txt_color = COL_THEME_P1;
+                        // "BOARD 1: BLUE FLEET (COLS A-G)" (30 chars, cols 7..36)
+                        case (m8_c)
+                            6'd7:  txt_char = "B"; 6'd8:  txt_char = "O"; 6'd9:  txt_char = "A"; 6'd10: txt_char = "R";
+                            6'd11: txt_char = "D"; 6'd13: txt_char = "1"; 6'd14: txt_char = ":"; 6'd16: txt_char = "B";
+                            6'd17: txt_char = "L"; 6'd18: txt_char = "U"; 6'd19: txt_char = "E"; 6'd21: txt_char = "F";
+                            6'd22: txt_char = "L"; 6'd23: txt_char = "E"; 6'd24: txt_char = "E"; 6'd25: txt_char = "T";
+                            6'd27: txt_char = "("; 6'd28: txt_char = "C"; 6'd29: txt_char = "O"; 6'd30: txt_char = "L";
+                            6'd31: txt_char = "S"; 6'd33: txt_char = "A"; 6'd34: txt_char = "-"; 6'd35: txt_char = "G";
+                            6'd36: txt_char = ")"; default: txt_char = " ";
+                        endcase
+                    end else begin
+                        txt_color = COL_THEME_P2;
+                        // "BOARD 2: RED FLEET (COLS H-N)" (29 chars, cols 7..35)
+                        case (m8_c)
+                            6'd7:  txt_char = "B"; 6'd8:  txt_char = "O"; 6'd9:  txt_char = "A"; 6'd10: txt_char = "R";
+                            6'd11: txt_char = "D"; 6'd13: txt_char = "2"; 6'd14: txt_char = ":"; 6'd16: txt_char = "R";
+                            6'd17: txt_char = "E"; 6'd18: txt_char = "D"; 6'd20: txt_char = "F"; 6'd21: txt_char = "L";
+                            6'd22: txt_char = "E"; 6'd23: txt_char = "E"; 6'd24: txt_char = "T"; 6'd26: txt_char = "(";
+                            6'd27: txt_char = "C"; 6'd28: txt_char = "O"; 6'd29: txt_char = "L"; 6'd30: txt_char = "S";
+                            6'd32: txt_char = "H"; 6'd33: txt_char = "-"; 6'd34: txt_char = "N"; 6'd35: txt_char = ")";
+                            default: txt_char = " ";
+                        endcase
+                    end
+                end
+            end
+            // M3: Mode Row (Master: MODE: [TIMED (15R)] [UNLIMITED], Slave: live MODE box)
+            else if (VIEW_MASTER && (pix_y >= 10'd180) && (pix_y < 10'd187) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
+                if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
+                    txt_en  = 1'b1;
+                    txt_row = pix_y - 10'd180;
+                    txt_col = m8_dx[2:0] - 3'd1;
+                    if (m8_c <= 6'd4) begin
+                        txt_color = COL_GRAY;
+                        case (m8_c)
+                            6'd0: txt_char = "M"; 6'd1: txt_char = "O"; 6'd2: txt_char = "D";
+                            6'd3: txt_char = "E"; 6'd4: txt_char = ":"; default: txt_char = " ";
+                        endcase
+                    end else if ((m8_c >= 6'd10) && (m8_c <= 6'd20)) begin
+                        txt_color = r_round_lim_en ? COL_WHITE : COL_GRAY;
+                        // "TIMED (15R)" centered inside x=196..335 (x=224..311)
+                        case (m8_c)
+                            6'd10: txt_char = "T"; 6'd11: txt_char = "I"; 6'd12: txt_char = "M";
+                            6'd13: txt_char = "E"; 6'd14: txt_char = "D"; 6'd16: txt_char = "(";
+                            6'd17: txt_char = "1"; 6'd18: txt_char = "5"; 6'd19: txt_char = "R";
+                            6'd20: txt_char = ")"; default: txt_char = " ";
+                        endcase
+                    end else if ((m8_c >= 6'd30) && (m8_c <= 6'd38)) begin
+                        txt_color = !r_round_lim_en ? COL_WHITE : COL_GRAY;
+                        // "UNLIMITED" centered inside x=348..487 (x=384..455)
+                        case (m8_c)
+                            6'd30: txt_char = "U"; 6'd31: txt_char = "N"; 6'd32: txt_char = "L";
+                            6'd33: txt_char = "I"; 6'd34: txt_char = "M"; 6'd35: txt_char = "I";
+                            6'd36: txt_char = "T"; 6'd37: txt_char = "E"; 6'd38: txt_char = "D";
+                            default: txt_char = " ";
+                        endcase
+                    end
+                end
+            end
+            // M3 (Slave): Live Mode Badge text (y = 186..192)
+            else if (!VIEW_MASTER && (pix_y >= 10'd186) && (pix_y < 10'd193) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
+                if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
+                    txt_en    = 1'b1;
+                    txt_row   = pix_y - 10'd186;
+                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_color = COL_WHITE;
+                    if (r_round_lim_en) begin
+                        // "MODE: TIMED (15R)" (17 chars, cols 13..29)
+                        case (m8_c)
+                            6'd13: txt_char = "M"; 6'd14: txt_char = "O"; 6'd15: txt_char = "D"; 6'd16: txt_char = "E";
+                            6'd17: txt_char = ":"; 6'd19: txt_char = "T"; 6'd20: txt_char = "I"; 6'd21: txt_char = "M";
+                            6'd22: txt_char = "E"; 6'd23: txt_char = "D"; 6'd25: txt_char = "("; 6'd26: txt_char = "1";
+                            6'd27: txt_char = "5"; 6'd28: txt_char = "R"; 6'd29: txt_char = ")"; default: txt_char = " ";
+                        endcase
+                    end else begin
+                        // "MODE: UNLIMITED" (15 chars, cols 14..28)
+                        case (m8_c)
+                            6'd14: txt_char = "M"; 6'd15: txt_char = "O"; 6'd16: txt_char = "D"; 6'd17: txt_char = "E";
+                            6'd18: txt_char = ":"; 6'd20: txt_char = "U"; 6'd21: txt_char = "N"; 6'd22: txt_char = "L";
+                            6'd23: txt_char = "I"; 6'd24: txt_char = "M"; 6'd25: txt_char = "I"; 6'd26: txt_char = "T";
+                            6'd27: txt_char = "E"; 6'd28: txt_char = "D"; default: txt_char = " ";
+                        endcase
+                    end
+                end
+            end
+            // M4 (Master): Link Health Line (y = 212..218)
+            else if (VIEW_MASTER && (pix_y >= 10'd212) && (pix_y < 10'd219) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
+                if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
+                    txt_en  = 1'b1;
+                    txt_row = pix_y - 10'd212;
+                    txt_col = m8_dx[2:0] - 3'd1;
+                    txt_color = (m8_c <= 6'd16) ? COL_GRAY :
+                                ((m8_c <= 6'd24) ? (r_link_ok_p1 ? COL_GREEN : COL_RED) :
+                                                   (r_link_ok_p2 ? COL_GREEN : COL_RED));
+                    // "LINKS:  P1:OK   P2:OK" (cols 11..31)
+                    case (m8_c)
+                        6'd11: txt_char = "L"; 6'd12: txt_char = "I"; 6'd13: txt_char = "N";
+                        6'd14: txt_char = "K"; 6'd15: txt_char = "S"; 6'd16: txt_char = ":";
+                        6'd19: txt_char = "P"; 6'd20: txt_char = "1"; 6'd21: txt_char = ":";
+                        6'd22: txt_char = r_link_ok_p1 ? "O" : "-";
+                        6'd23: txt_char = r_link_ok_p1 ? "K" : "-";
+                        6'd27: txt_char = "P"; 6'd28: txt_char = "2"; 6'd29: txt_char = ":";
+                        6'd30: txt_char = r_link_ok_p2 ? "O" : "-";
+                        6'd31: txt_char = r_link_ok_p2 ? "K" : "-";
+                        default: txt_char = " ";
+                    endcase
+                end
+            end
+            // M5 (Master): Start Button Text (y = 252..258)
+            else if (VIEW_MASTER && (pix_y >= 10'd252) && (pix_y < 10'd259) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
+                if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
+                    txt_en    = 1'b1;
+                    txt_row   = pix_y - 10'd252;
+                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_color = both_links_ok ? COL_WHITE : COL_AMBER;
+                    if (both_links_ok) begin
+                        // "> START DEPLOYMENT <" (20 chars, cols 12..31)
+                        case (m8_c)
+                            6'd12: txt_char = ">"; 6'd14: txt_char = "S"; 6'd15: txt_char = "T"; 6'd16: txt_char = "A";
+                            6'd17: txt_char = "R"; 6'd18: txt_char = "T"; 6'd20: txt_char = "D"; 6'd21: txt_char = "E";
+                            6'd22: txt_char = "P"; 6'd23: txt_char = "L"; 6'd24: txt_char = "O"; 6'd25: txt_char = "Y";
+                            6'd26: txt_char = "M"; 6'd27: txt_char = "E"; 6'd28: txt_char = "N"; 6'd29: txt_char = "T";
+                            6'd31: txt_char = "<"; default: txt_char = " ";
+                        endcase
+                    end else begin
+                        // "WAITING FOR LINKS..." (20 chars, cols 12..31)
+                        case (m8_c)
+                            6'd12: txt_char = "W"; 6'd13: txt_char = "A"; 6'd14: txt_char = "I"; 6'd15: txt_char = "T";
+                            6'd16: txt_char = "I"; 6'd17: txt_char = "N"; 6'd18: txt_char = "G"; 6'd20: txt_char = "F";
+                            6'd21: txt_char = "O"; 6'd22: txt_char = "R"; 6'd24: txt_char = "L"; 6'd25: txt_char = "I";
+                            6'd26: txt_char = "N"; 6'd27: txt_char = "K"; 6'd28: txt_char = "S"; 6'd29: txt_char = ".";
+                            6'd30: txt_char = "."; 6'd31: txt_char = "."; default: txt_char = " ";
+                        endcase
+                    end
+                end
+            end
+            // M6 (Master): Hint line (y = 290..296)
+            else if (VIEW_MASTER && (pix_y >= 10'd290) && (pix_y < 10'd297) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
+                if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
+                    txt_en    = 1'b1;
+                    txt_row   = pix_y - 10'd290;
+                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_color = COL_GRAY;
+                    // "M/ARROWS: MODE   ENTER: START" (29 chars, cols 7..35)
+                    case (m8_c)
+                        6'd7:  txt_char = "M"; 6'd8:  txt_char = "/"; 6'd9:  txt_char = "A"; 6'd10: txt_char = "R";
+                        6'd11: txt_char = "R"; 6'd12: txt_char = "O"; 6'd13: txt_char = "W"; 6'd14: txt_char = "S";
+                        6'd15: txt_char = ":"; 6'd17: txt_char = "M"; 6'd18: txt_char = "O"; 6'd19: txt_char = "D";
+                        6'd20: txt_char = "E"; 6'd24: txt_char = "E"; 6'd25: txt_char = "N"; 6'd26: txt_char = "T";
+                        6'd27: txt_char = "E"; 6'd28: txt_char = "R"; 6'd29: txt_char = ":"; 6'd31: txt_char = "S";
+                        6'd32: txt_char = "T"; 6'd33: txt_char = "A"; 6'd34: txt_char = "R"; 6'd35: txt_char = "T";
+                        default: txt_char = " ";
+                    endcase
+                end
+            end
+            // M4 (Slave): Controls Line 1 (y = 224..230)
+            else if (!VIEW_MASTER && (pix_y >= 10'd224) && (pix_y < 10'd231) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
+                if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
+                    txt_en    = 1'b1;
+                    txt_row   = pix_y - 10'd224;
+                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_color = COL_GREEN;
+                    // "WASD/ARROWS: MOVE   R: ROTATE" (29 chars, cols 7..35)
+                    case (m8_c)
+                        6'd7:  txt_char = "W"; 6'd8:  txt_char = "A"; 6'd9:  txt_char = "S"; 6'd10: txt_char = "D";
+                        6'd11: txt_char = "/"; 6'd12: txt_char = "A"; 6'd13: txt_char = "R"; 6'd14: txt_char = "R";
+                        6'd15: txt_char = "O"; 6'd16: txt_char = "W"; 6'd17: txt_char = "S"; 6'd18: txt_char = ":";
+                        6'd20: txt_char = "M"; 6'd21: txt_char = "O"; 6'd22: txt_char = "V"; 6'd23: txt_char = "E";
+                        6'd27: txt_char = "R"; 6'd28: txt_char = ":"; 6'd30: txt_char = "R"; 6'd31: txt_char = "O";
+                        6'd32: txt_char = "T"; 6'd33: txt_char = "A"; 6'd34: txt_char = "T"; 6'd35: txt_char = "E";
+                        default: txt_char = " ";
+                    endcase
+                end
+            end
+            // M5 (Slave): Controls Line 2 (y = 242..248)
+            else if (!VIEW_MASTER && (pix_y >= 10'd242) && (pix_y < 10'd249) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
+                if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
+                    txt_en    = 1'b1;
+                    txt_row   = pix_y - 10'd242;
+                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_color = COL_AMBER;
+                    // "1-3/TAB: SHIP  SPACE: OK/FIRE" (29 chars, cols 7..35)
+                    case (m8_c)
+                        6'd7:  txt_char = "1"; 6'd8:  txt_char = "-"; 6'd9:  txt_char = "3"; 6'd10: txt_char = "/";
+                        6'd11: txt_char = "T"; 6'd12: txt_char = "A"; 6'd13: txt_char = "B"; 6'd14: txt_char = ":";
+                        6'd16: txt_char = "S"; 6'd17: txt_char = "H"; 6'd18: txt_char = "I"; 6'd19: txt_char = "P";
+                        6'd22: txt_char = "S"; 6'd23: txt_char = "P"; 6'd24: txt_char = "A"; 6'd25: txt_char = "C";
+                        6'd26: txt_char = "E"; 6'd27: txt_char = ":"; 6'd29: txt_char = "O"; 6'd30: txt_char = "K";
+                        6'd31: txt_char = "/"; 6'd32: txt_char = "F"; 6'd33: txt_char = "I"; 6'd34: txt_char = "R";
+                        6'd35: txt_char = "E"; default: txt_char = " ";
+                    endcase
+                end
+            end
+            // M6 (Slave): Bottom Status Line (y = 280..286)
+            else if (!VIEW_MASTER && (pix_y >= 10'd280) && (pix_y < 10'd287) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
+                if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
+                    txt_en    = 1'b1;
+                    txt_row   = pix_y - 10'd280;
+                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_color = r_link_ok_p1 ? COL_GRAY : COL_RED;
+                    if (r_link_ok_p1) begin
+                        // "CONFIGURE ON MASTER..." (22 chars, cols 11..32)
+                        case (m8_c)
+                            6'd11: txt_char = "C"; 6'd12: txt_char = "O"; 6'd13: txt_char = "N"; 6'd14: txt_char = "F";
+                            6'd15: txt_char = "I"; 6'd16: txt_char = "G"; 6'd17: txt_char = "U"; 6'd18: txt_char = "R";
+                            6'd19: txt_char = "E"; 6'd21: txt_char = "O"; 6'd22: txt_char = "N"; 6'd24: txt_char = "M";
+                            6'd25: txt_char = "A"; 6'd26: txt_char = "S"; 6'd27: txt_char = "T"; 6'd28: txt_char = "E";
+                            6'd29: txt_char = "R"; 6'd30: txt_char = "."; 6'd31: txt_char = "."; 6'd32: txt_char = ".";
+                            default: txt_char = " ";
+                        endcase
+                    end else begin
+                        // "LINK LOST - CHECK CABLE" (23 chars, cols 10..32)
+                        case (m8_c)
+                            6'd10: txt_char = "L"; 6'd11: txt_char = "I"; 6'd12: txt_char = "N"; 6'd13: txt_char = "K";
+                            6'd15: txt_char = "L"; 6'd16: txt_char = "O"; 6'd17: txt_char = "S"; 6'd18: txt_char = "T";
+                            6'd20: txt_char = "-"; 6'd22: txt_char = "C"; 6'd23: txt_char = "H"; 6'd24: txt_char = "E";
+                            6'd25: txt_char = "C"; 6'd26: txt_char = "K"; 6'd28: txt_char = "C"; 6'd29: txt_char = "A";
+                            6'd30: txt_char = "B"; 6'd31: txt_char = "L"; 6'd32: txt_char = "E";
+                            default: txt_char = " ";
+                        endcase
+                    end
+                end
+            end
+        end
+
+        // ----- Zone S: On-Ship Class Labels (BB / CR / PB) on Grid -----
+        else if (in_ship_tag_box && (loc_y >= 5'd12) && (loc_y <= 5'd18)) begin
+            if ((loc_x >= 5'd10) && (loc_x <= 5'd14)) begin
+                txt_en    = 1'b1;
+                txt_row   = loc_y - 5'd12;
+                txt_col   = loc_x - 5'd10;
+                txt_char  = (tile_ship_idx == SHIP_BB) ? "B" : ((tile_ship_idx == SHIP_CR) ? "C" : "P");
+                txt_color = tile_ship_alive ? COL_AMBER : COL_GRAY;
+            end else if ((loc_x >= 5'd17) && (loc_x <= 5'd21)) begin
+                txt_en    = 1'b1;
+                txt_row   = loc_y - 5'd12;
+                txt_col   = loc_x - 5'd17;
+                txt_char  = (tile_ship_idx == SHIP_CR) ? "R" : "B";
+                txt_color = tile_ship_alive ? COL_AMBER : COL_GRAY;
+            end
+        end
+
+        // ----- Zone E: Bottom Bar (Master Skill Cards OR Slave Action/Banner Bar) -----
         else if (VIEW_MASTER) begin
-            // Master Slot 1 / Slot 2 header (1x, y = 358..364)
+            // Master Slot 1 / Slot 2 / Charge Headers (1x, y = 358..364)
             if ((pix_y >= 10'd358) && (pix_y < 10'd365) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
                 txt_en    = 1'b1;
                 txt_row   = pix_y - 10'd358;
                 txt_col   = pix_x[2:0] - 3'd1;
                 txt_color = COL_GRAY;
-                if ((c8 >= 7'd6) && (c8 <= 7'd15)) begin
+                if ((c8 >= 7'd5) && (c8 <= 7'd14)) begin
                     case (c8)
-                        7'd6: txt_char = "["; 7'd7: txt_char = "1"; 7'd8: txt_char = "]";
-                        7'd10: txt_char = "S"; 7'd11: txt_char = "L"; 7'd12: txt_char = "O";
-                        7'd13: txt_char = "T"; 7'd14: txt_char = " "; 7'd15: txt_char = "1";
+                        7'd5:  txt_char = "["; 7'd6:  txt_char = "1"; 7'd7:  txt_char = "]";
+                        7'd9:  txt_char = "S"; 7'd10: txt_char = "L"; 7'd11: txt_char = "O";
+                        7'd12: txt_char = "T"; 7'd13: txt_char = " "; 7'd14: txt_char = "1";
                         default: txt_char = " ";
                     endcase
-                end else if ((c8 >= 7'd30) && (c8 <= 7'd39)) begin
+                end else if ((c8 >= 7'd31) && (c8 <= 7'd40)) begin
                     case (c8)
-                        7'd30: txt_char = "["; 7'd31: txt_char = "2"; 7'd32: txt_char = "]";
-                        7'd34: txt_char = "S"; 7'd35: txt_char = "L"; 7'd36: txt_char = "O";
-                        7'd37: txt_char = "T"; 7'd38: txt_char = " "; 7'd39: txt_char = "2";
+                        7'd31: txt_char = "["; 7'd32: txt_char = "2"; 7'd33: txt_char = "]";
+                        7'd35: txt_char = "S"; 7'd36: txt_char = "L"; 7'd37: txt_char = "O";
+                        7'd38: txt_char = "T"; 7'd39: txt_char = " "; 7'd40: txt_char = "2";
                         default: txt_char = " ";
                     endcase
-                end else if ((c8 >= 7'd56) && (c8 <= 7'd70)) begin
+                end else if ((c8 >= 7'd57) && (c8 <= 7'd70)) begin
                     txt_color = COL_WHITE;
                     case (c8)
-                        7'd56: txt_char = "C"; 7'd57: txt_char = "H"; 7'd58: txt_char = "A";
-                        7'd59: txt_char = "R"; 7'd60: txt_char = "G"; 7'd61: txt_char = "E";
-                        7'd62: txt_char = ":";
-                        7'd64: txt_char = ((r_slot0 != SKILL_EMPTY) && (r_slot1 != SKILL_EMPTY)) ? "F" : (r_charge_cnt ? "1" : "0");
-                        7'd65: txt_char = ((r_slot0 != SKILL_EMPTY) && (r_slot1 != SKILL_EMPTY)) ? "U" : "/";
-                        7'd66: txt_char = ((r_slot0 != SKILL_EMPTY) && (r_slot1 != SKILL_EMPTY)) ? "L" : "2";
-                        7'd67: txt_char = ((r_slot0 != SKILL_EMPTY) && (r_slot1 != SKILL_EMPTY)) ? "L" : " ";
+                        7'd57: txt_char = "C"; 7'd58: txt_char = "H"; 7'd59: txt_char = "A";
+                        7'd60: txt_char = "R"; 7'd61: txt_char = "G"; 7'd62: txt_char = "E";
+                        7'd63: txt_char = ":";
+                        7'd65: txt_char = slots_full ? "F" : (r_charge_cnt ? "1" : "0");
+                        7'd66: txt_char = slots_full ? "U" : "/";
+                        7'd67: txt_char = slots_full ? "L" : "2";
+                        7'd68: txt_char = slots_full ? "L" : " ";
                         default: txt_char = " ";
                     endcase
                 end
@@ -737,31 +1264,124 @@ module vga_renderer #(
                 if ((c16 >= 6'd3) && (c16 <= 6'd10)) begin
                     txt_char  = skill_char(r_slot0, c16 - 6'd3);
                     txt_color = skill_color(r_slot0);
-                end else if ((c16 >= 6'd15) && (c16 <= 6'd22)) begin
-                    txt_char  = skill_char(r_slot1, c16 - 6'd15);
+                end else if ((c16 >= 6'd16) && (c16 <= 6'd23)) begin
+                    txt_char  = skill_char(r_slot1, c16 - 6'd16);
                     txt_color = skill_color(r_slot1);
                 end
             end
-            // Master Keybind Legend (1x scale, y = 450..456)
-            else if ((pix_y >= 10'd450) && (pix_y < 10'd457) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
-                txt_en    = 1'b1;
-                txt_row   = pix_y - 10'd450;
-                txt_col   = pix_x[2:0] - 3'd1;
-                txt_color = COL_GRAY;
-                case (c8)
-                    7'd12: txt_char = "E"; 7'd13: txt_char = "N"; 7'd14: txt_char = "T"; 7'd15: txt_char = "E"; 7'd16: txt_char = "R";
-                    7'd17: txt_char = ":"; 7'd18: txt_char = "S"; 7'd19: txt_char = "T"; 7'd20: txt_char = "A"; 7'd21: txt_char = "R"; 7'd22: txt_char = "T";
-                    7'd25: txt_char = "M"; 7'd26: txt_char = ":"; 7'd27: txt_char = "M"; 7'd28: txt_char = "O"; 7'd29: txt_char = "D"; 7'd30: txt_char = "E";
-                    7'd33: txt_char = "1"; 7'd34: txt_char = "/"; 7'd35: txt_char = "2"; 7'd36: txt_char = ":";
-                    7'd37: txt_char = "C"; 7'd38: txt_char = "A"; 7'd39: txt_char = "S"; 7'd40: txt_char = "T";
-                    7'd43: txt_char = "E"; 7'd44: txt_char = "S"; 7'd45: txt_char = "C"; 7'd46: txt_char = ":";
-                    7'd47: txt_char = "R"; 7'd48: txt_char = "E"; 7'd49: txt_char = "S"; 7'd50: txt_char = "E"; 7'd51: txt_char = "T";
-                    default: txt_char = " ";
-                endcase
+            // Master Footer Pill + Keybind Legend (1x scale, y = 447..453)
+            else if ((pix_y >= 10'd447) && (pix_y < 10'd454) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
+                txt_en  = 1'b1;
+                txt_row = pix_y - 10'd447;
+                txt_col = pix_x[2:0] - 3'd1;
+                if ((c8 >= 7'd7) && (c8 <= 7'd19)) begin
+                    txt_color = COL_THEME_M;
+                    case (c8)
+                        7'd8:  txt_char = "3"; 7'd9:  txt_char = "P"; 7'd11: txt_char = "M";
+                        7'd12: txt_char = "A"; 7'd13: txt_char = "S"; 7'd14: txt_char = "T";
+                        7'd15: txt_char = "E"; 7'd16: txt_char = "R"; default: txt_char = " ";
+                    endcase
+                end else begin
+                    txt_color = COL_GRAY;
+                    case (c8)
+                        7'd24: txt_char = "M"; 7'd25: txt_char = ":"; 7'd26: txt_char = "M"; 7'd27: txt_char = "O";
+                        7'd28: txt_char = "D"; 7'd29: txt_char = "E";
+                        7'd32: txt_char = "E"; 7'd33: txt_char = "N"; 7'd34: txt_char = "T"; 7'd35: txt_char = "E";
+                        7'd36: txt_char = "R"; 7'd37: txt_char = ":"; 7'd38: txt_char = "S"; 7'd39: txt_char = "T";
+                        7'd40: txt_char = "A"; 7'd41: txt_char = "R"; 7'd42: txt_char = "T";
+                        7'd45: txt_char = "1"; 7'd46: txt_char = "/"; 7'd47: txt_char = "2"; 7'd48: txt_char = ":";
+                        7'd49: txt_char = "C"; 7'd50: txt_char = "A"; 7'd51: txt_char = "S"; 7'd52: txt_char = "T";
+                        7'd55: txt_char = "E"; 7'd56: txt_char = "S"; 7'd57: txt_char = "C"; 7'd58: txt_char = ":";
+                        7'd59: txt_char = "R"; 7'd60: txt_char = "E"; 7'd61: txt_char = "S"; 7'd62: txt_char = "E";
+                        7'd63: txt_char = "T"; default: txt_char = " ";
+                    endcase
+                end
             end
         end else begin
-            // Slave Event Banner / Status Text (2x scale, y = 376..389)
-            if ((pix_y >= 10'd376) && (pix_y < 10'd390) && (pix_x[3:1] >= 3'd1) && (pix_x[3:1] <= 3'd5)) begin
+            // Slave PLACEMENT Action Button Labels (1x scale, y = 373..379)
+            if (show_s_place_bar && (pix_y >= 10'd373) && (pix_y < 10'd380) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
+                txt_en  = 1'b1;
+                txt_row = pix_y - 10'd373;
+                txt_col = pix_x[2:0] - 3'd1;
+                if ((c8 >= 7'd8) && (c8 <= 7'd25)) begin
+                    txt_color = COL_WHITE;
+                    // "[1-3] SHIP: BB" (cols 10..23)
+                    case (c8)
+                        7'd10: txt_char = "["; 7'd11: txt_char = "1"; 7'd12: txt_char = "-"; 7'd13: txt_char = "3";
+                        7'd14: txt_char = "]"; 7'd16: txt_char = "S"; 7'd17: txt_char = "H"; 7'd18: txt_char = "I";
+                        7'd19: txt_char = "P"; 7'd20: txt_char = ":";
+                        7'd22: txt_char = (r_sel_ship == SHIP_BB) ? "B" : ((r_sel_ship == SHIP_CR) ? "C" : "P");
+                        7'd23: txt_char = (r_sel_ship == SHIP_CR) ? "R" : "B";
+                        default: txt_char = " ";
+                    endcase
+                end else if ((c8 >= 7'd32) && (c8 <= 7'd48)) begin
+                    txt_color = COL_CYAN;
+                    // "[R] ROTATE 90" (cols 33..45)
+                    case (c8)
+                        7'd33: txt_char = "["; 7'd34: txt_char = "R"; 7'd35: txt_char = "]";
+                        7'd37: txt_char = "R"; 7'd38: txt_char = "O"; 7'd39: txt_char = "T";
+                        7'd40: txt_char = "A"; 7'd41: txt_char = "T"; 7'd42: txt_char = "E";
+                        7'd44: txt_char = "9"; 7'd45: txt_char = "0"; default: txt_char = " ";
+                    endcase
+                end else if ((c8 >= 7'd54) && (c8 <= 7'd72)) begin
+                    txt_color = r_local_ready ? COL_WHITE : COL_GREEN;
+                    if (r_local_ready) begin
+                        // "READY - LOCKED!" (cols 55..69)
+                        case (c8)
+                            7'd55: txt_char = "R"; 7'd56: txt_char = "E"; 7'd57: txt_char = "A"; 7'd58: txt_char = "D";
+                            7'd59: txt_char = "Y"; 7'd61: txt_char = "-"; 7'd63: txt_char = "L"; 7'd64: txt_char = "O";
+                            7'd65: txt_char = "C"; 7'd66: txt_char = "K"; 7'd67: txt_char = "E"; 7'd68: txt_char = "D";
+                            7'd69: txt_char = "!"; default: txt_char = " ";
+                        endcase
+                    end else begin
+                        // "[SPACE] READY" (cols 56..68)
+                        case (c8)
+                            7'd56: txt_char = "["; 7'd57: txt_char = "S"; 7'd58: txt_char = "P"; 7'd59: txt_char = "A";
+                            7'd60: txt_char = "C"; 7'd61: txt_char = "E"; 7'd62: txt_char = "]"; 7'd64: txt_char = "R";
+                            7'd65: txt_char = "E"; 7'd66: txt_char = "A"; 7'd67: txt_char = "D"; 7'd68: txt_char = "Y";
+                            default: txt_char = " ";
+                        endcase
+                    end
+                end
+            end
+            // Slave Placement Sub-Status Line (1x, y = 412..418)
+            else if (show_s_place_bar && (pix_y >= 10'd412) && (pix_y < 10'd419) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
+                txt_en    = 1'b1;
+                txt_row   = pix_y - 10'd412;
+                txt_col   = pix_x[2:0] - 3'd1;
+                txt_color = r_local_ready ? COL_GREEN : COL_GRAY;
+                if (r_local_ready) begin
+                    // "FLEET LOCKED - WAITING FOR OPPONENT..." (cols 21..58)
+                    case (c8)
+                        7'd21: txt_char = "F"; 7'd22: txt_char = "L"; 7'd23: txt_char = "E"; 7'd24: txt_char = "E";
+                        7'd25: txt_char = "T"; 7'd27: txt_char = "L"; 7'd28: txt_char = "O"; 7'd29: txt_char = "C";
+                        7'd30: txt_char = "K"; 7'd31: txt_char = "E"; 7'd32: txt_char = "D"; 7'd34: txt_char = "-";
+                        7'd36: txt_char = "W"; 7'd37: txt_char = "A"; 7'd38: txt_char = "I"; 7'd39: txt_char = "T";
+                        7'd40: txt_char = "I"; 7'd41: txt_char = "N"; 7'd42: txt_char = "G"; 7'd44: txt_char = "F";
+                        7'd45: txt_char = "O"; 7'd46: txt_char = "R"; 7'd48: txt_char = "O"; 7'd49: txt_char = "P";
+                        7'd50: txt_char = "P"; 7'd51: txt_char = "O"; 7'd52: txt_char = "N"; 7'd53: txt_char = "E";
+                        7'd54: txt_char = "N"; 7'd55: txt_char = "T"; 7'd56: txt_char = "."; 7'd57: txt_char = ".";
+                        7'd58: txt_char = "."; default: txt_char = " ";
+                    endcase
+                end else begin
+                    // "WASD/ARROWS: MOVE SHIP    SPACE: LOCK READY" (cols 18..60)
+                    case (c8)
+                        7'd18: txt_char = "W"; 7'd19: txt_char = "A"; 7'd20: txt_char = "S"; 7'd21: txt_char = "D";
+                        7'd22: txt_char = "/"; 7'd23: txt_char = "A"; 7'd24: txt_char = "R"; 7'd25: txt_char = "R";
+                        7'd26: txt_char = "O"; 7'd27: txt_char = "W"; 7'd28: txt_char = "S"; 7'd29: txt_char = ":";
+                        7'd31: txt_char = "M"; 7'd32: txt_char = "O"; 7'd33: txt_char = "V"; 7'd34: txt_char = "E";
+                        7'd36: txt_char = "S"; 7'd37: txt_char = "H"; 7'd38: txt_char = "I"; 7'd39: txt_char = "P";
+                        7'd44: txt_char = "S"; 7'd45: txt_char = "P"; 7'd46: txt_char = "A"; 7'd47: txt_char = "C";
+                        7'd48: txt_char = "E"; 7'd49: txt_char = ":"; 7'd51: txt_char = "L"; 7'd52: txt_char = "O";
+                        7'd53: txt_char = "C"; 7'd54: txt_char = "K"; 7'd56: txt_char = "R"; 7'd57: txt_char = "E";
+                        7'd58: txt_char = "A"; 7'd59: txt_char = "D"; 7'd60: txt_char = "Y";
+                        default: txt_char = " ";
+                    endcase
+                end
+            end
+            // Slave General Event Banner / Turn Status (2x scale, y = 376..389)
+            else if (!show_s_place_bar && (pix_y >= 10'd376) && (pix_y < 10'd390) &&
+                     (pix_x[3:1] >= 3'd1) && (pix_x[3:1] <= 3'd5)) begin
                 txt_en  = 1'b1;
                 txt_row = (pix_y - 10'd376) >> 1;
                 txt_col = pix_x[3:1] - 3'd1;
@@ -816,33 +1436,14 @@ module vga_renderer #(
                             endcase
                         end
                     endcase
-                end else if (r_screen == SCR_PLACEMENT) begin
-                    txt_color = r_local_ready ? COL_GREEN : COL_CYAN;
-                    if (r_local_ready) begin
-                        case (c16)
-                            6'd14: txt_char = "R"; 6'd15: txt_char = "E"; 6'd16: txt_char = "A";
-                            6'd17: txt_char = "D"; 6'd18: txt_char = "Y"; 6'd19: txt_char = " ";
-                            6'd20: txt_char = "-"; 6'd22: txt_char = "W"; 6'd23: txt_char = "A";
-                            6'd24: txt_char = "I"; 6'd25: txt_char = "T"; default: txt_char = " ";
-                        endcase
-                    end else begin
-                        case (c16)
-                            6'd12: txt_char = "P"; 6'd13: txt_char = "L"; 6'd14: txt_char = "A"; 6'd15: txt_char = "C";
-                            6'd16: txt_char = "E"; 6'd18: txt_char = "S"; 6'd19: txt_char = "H"; 6'd20: txt_char = "I";
-                            6'd21: txt_char = "P"; 6'd22: txt_char = "S"; 6'd24: txt_char = "[";
-                            6'd25: txt_char = (r_sel_ship == SHIP_BB) ? "B" : ((r_sel_ship == SHIP_CR) ? "C" : "P");
-                            6'd26: txt_char = (r_sel_ship == SHIP_BB) ? "B" : ((r_sel_ship == SHIP_CR) ? "R" : "B");
-                            6'd27: txt_char = "]"; default: txt_char = " ";
-                        endcase
-                    end
                 end else if (r_screen == SCR_BATTLE) begin
-                    if ((IS_P2 && (r_turn == TURN_P2)) || (!IS_P2 && (r_turn == TURN_P1))) begin
+                    if (my_turn_now) begin
                         txt_color = COL_RETICLE;
                         case (c16)
-                            6'd12: txt_char = "Y"; 6'd13: txt_char = "O"; 6'd14: txt_char = "U"; 6'd15: txt_char = "R";
-                            6'd17: txt_char = "T"; 6'd18: txt_char = "U"; 6'd19: txt_char = "R"; 6'd20: txt_char = "N";
-                            6'd22: txt_char = "-"; 6'd24: txt_char = "F"; 6'd25: txt_char = "I"; 6'd26: txt_char = "R";
-                            6'd27: txt_char = "E"; 6'd28: txt_char = "!"; default: txt_char = " ";
+                            6'd11: txt_char = "Y"; 6'd12: txt_char = "O"; 6'd13: txt_char = "U"; 6'd14: txt_char = "R";
+                            6'd16: txt_char = "T"; 6'd17: txt_char = "U"; 6'd18: txt_char = "R"; 6'd19: txt_char = "N";
+                            6'd21: txt_char = "-"; 6'd23: txt_char = "F"; 6'd24: txt_char = "I"; 6'd25: txt_char = "R";
+                            6'd26: txt_char = "E"; 6'd27: txt_char = "!"; default: txt_char = " ";
                         endcase
                     end else begin
                         txt_color = COL_GRAY;
@@ -853,26 +1454,74 @@ module vga_renderer #(
                             default: txt_char = " ";
                         endcase
                     end
+                end else if (r_screen == SCR_VICTORY) begin
+                    txt_color = COL_AMBER;
+                    if (r_winner == WIN_DRAW) begin
+                        case (c16)
+                            6'd13: txt_char = "M"; 6'd14: txt_char = "A"; 6'd15: txt_char = "T"; 6'd16: txt_char = "C";
+                            6'd17: txt_char = "H"; 6'd19: txt_char = "D"; 6'd20: txt_char = "R"; 6'd21: txt_char = "A";
+                            6'd22: txt_char = "W"; 6'd23: txt_char = "!"; default: txt_char = " ";
+                        endcase
+                    end else begin
+                        case (c16)
+                            6'd11: txt_char = "V"; 6'd12: txt_char = "I"; 6'd13: txt_char = "C"; 6'd14: txt_char = "T";
+                            6'd15: txt_char = "O"; 6'd16: txt_char = "R"; 6'd17: txt_char = "Y"; 6'd19: txt_char = "-";
+                            6'd21: txt_char = "P"; 6'd22: txt_char = (r_winner == WIN_P1) ? "1" : "2";
+                            6'd24: txt_char = "W"; 6'd25: txt_char = "I"; 6'd26: txt_char = "N"; 6'd27: txt_char = "S";
+                            6'd28: txt_char = "!"; default: txt_char = " ";
+                        endcase
+                    end
+                end else begin
+                    txt_color = COL_GRAY;
+                    case (c16)
+                        6'd12: txt_char = "S"; 6'd13: txt_char = "T"; 6'd14: txt_char = "A"; 6'd15: txt_char = "N";
+                        6'd16: txt_char = "D"; 6'd17: txt_char = "B"; 6'd18: txt_char = "Y"; 6'd20: txt_char = "-";
+                        6'd22: txt_char = "W"; 6'd23: txt_char = "A"; 6'd24: txt_char = "I"; 6'd25: txt_char = "T";
+                        default: txt_char = " ";
+                    endcase
                 end
             end
-            // Slave Keybind Legend (1x scale, y = 450..456)
-            else if ((pix_y >= 10'd450) && (pix_y < 10'd457) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
-                txt_en    = 1'b1;
-                txt_row   = pix_y - 10'd450;
-                txt_col   = pix_x[2:0] - 3'd1;
-                txt_color = COL_GRAY;
-                case (c8)
-                    7'd10: txt_char = "W"; 7'd11: txt_char = "A"; 7'd12: txt_char = "S"; 7'd13: txt_char = "D";
-                    7'd14: txt_char = ":"; 7'd15: txt_char = "M"; 7'd16: txt_char = "O"; 7'd17: txt_char = "V"; 7'd18: txt_char = "E";
-                    7'd21: txt_char = "1"; 7'd22: txt_char = "-"; 7'd23: txt_char = "3"; 7'd24: txt_char = "/";
-                    7'd25: txt_char = "T"; 7'd26: txt_char = "A"; 7'd27: txt_char = "B"; 7'd28: txt_char = ":";
-                    7'd29: txt_char = "S"; 7'd30: txt_char = "H"; 7'd31: txt_char = "I"; 7'd32: txt_char = "P";
-                    7'd35: txt_char = "R"; 7'd36: txt_char = ":"; 7'd37: txt_char = "R"; 7'd38: txt_char = "O"; 7'd39: txt_char = "T";
-                    7'd42: txt_char = "S"; 7'd43: txt_char = "P"; 7'd44: txt_char = "A"; 7'd45: txt_char = "C"; 7'd46: txt_char = "E";
-                    7'd47: txt_char = ":"; 7'd48: txt_char = "O"; 7'd49: txt_char = "K"; 7'd50: txt_char = "/";
-                    7'd51: txt_char = "F"; 7'd52: txt_char = "I"; 7'd53: txt_char = "R"; 7'd54: txt_char = "E";
-                    default: txt_char = " ";
-                endcase
+            // Slave Footer Pill (Aim Coords / Board ID) + Keybind Legend (1x, y = 447..453)
+            else if ((pix_y >= 10'd447) && (pix_y < 10'd454) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
+                txt_en  = 1'b1;
+                txt_row = pix_y - 10'd447;
+                txt_col = pix_x[2:0] - 3'd1;
+                if ((c8 >= 7'd7) && (c8 <= 7'd19)) begin
+                    txt_color = (r_screen == SCR_BATTLE) ? COL_RETICLE : COL_THEME;
+                    if (r_screen == SCR_BATTLE) begin
+                        // "AIM: K-04"
+                        case (c8)
+                            7'd8:  txt_char = "A"; 7'd9:  txt_char = "I"; 7'd10: txt_char = "M"; 7'd11: txt_char = ":";
+                            7'd13: txt_char = 7'd65 + {3'd0, r_aim_col};
+                            7'd14: txt_char = "-";
+                            7'd15: txt_char = "0";
+                            7'd16: txt_char = 7'd49 + {4'd0, r_aim_row};
+                            default: txt_char = " ";
+                        endcase
+                    end else begin
+                        case (c8)
+                            7'd8:  txt_char = "B"; 7'd9:  txt_char = "O"; 7'd10: txt_char = "A"; 7'd11: txt_char = "R";
+                            7'd12: txt_char = "D"; 7'd14: txt_char = IS_P2 ? "2" : "1";
+                            7'd16: txt_char = "P"; 7'd17: txt_char = IS_P2 ? "2" : "1";
+                            default: txt_char = " ";
+                        endcase
+                    end
+                end else begin
+                    txt_color = COL_GRAY;
+                    case (c8)
+                        7'd24: txt_char = "W"; 7'd25: txt_char = "A"; 7'd26: txt_char = "S"; 7'd27: txt_char = "D";
+                        7'd28: txt_char = ":"; 7'd29: txt_char = "M"; 7'd30: txt_char = "O"; 7'd31: txt_char = "V";
+                        7'd32: txt_char = "E";
+                        7'd35: txt_char = "1"; 7'd36: txt_char = "-"; 7'd37: txt_char = "3"; 7'd38: txt_char = ":";
+                        7'd39: txt_char = "S"; 7'd40: txt_char = "H"; 7'd41: txt_char = "I"; 7'd42: txt_char = "P";
+                        7'd45: txt_char = "R"; 7'd46: txt_char = ":"; 7'd47: txt_char = "R"; 7'd48: txt_char = "O";
+                        7'd49: txt_char = "T";
+                        7'd52: txt_char = "S"; 7'd53: txt_char = "P"; 7'd54: txt_char = "A"; 7'd55: txt_char = "C";
+                        7'd56: txt_char = "E"; 7'd57: txt_char = ":"; 7'd58: txt_char = "O"; 7'd59: txt_char = "K";
+                        7'd60: txt_char = "/"; 7'd61: txt_char = "F"; 7'd62: txt_char = "I"; 7'd63: txt_char = "R";
+                        7'd64: txt_char = "E"; default: txt_char = " ";
+                    endcase
+                end
             end
         end
     end
@@ -887,66 +1536,39 @@ module vga_renderer #(
     wire txt_on = txt_en && font_px;
 
     // -------------------------------------------------------------------------
-    // 7. HUD HP Pip Bars & Bottom Card/Banner Boxes (pure bit-shift geometry)
-    // -------------------------------------------------------------------------
-    // P1 HP bar: 7 pips at x = 16..127 (each 16 px wide: fill [0..11], gap [12..15]), y = 46..55
-    wire in_p1_hp_bar = (pix_y >= 10'd46) && (pix_y < 10'd56) &&
-                        (pix_x >= 10'd16) && (pix_x < 10'd128) && (pix_x[3:0] < 4'd12);
-    wire [2:0] p1_pip_idx = (pix_x - 10'd16) >> 4; // 0..6
-    wire p1_pip_lit = ({1'b0, p1_pip_idx} < {1'b0, r_p1_hp});
-
-    // P2 HP bar: 7 pips at x = 464..575 (each 16 px wide), y = 46..55
-    wire in_p2_hp_bar = (pix_y >= 10'd46) && (pix_y < 10'd56) &&
-                        (pix_x >= 10'd464) && (pix_x < 10'd576) && (pix_x[3:0] < 4'd12);
-    wire [2:0] p2_pip_idx = (pix_x - 10'd464) >> 4; // 0..6
-    wire p2_pip_lit = ({1'b0, p2_pip_idx} < {1'b0, r_p2_hp});
-
-    // Master Card Slot Boxes & Charge Progress Bar
-    wire in_card0 = VIEW_MASTER && (pix_x >= 10'd32)  && (pix_x < 10'd208) && (pix_y >= 10'd350) && (pix_y < 10'd422);
-    wire bd_card0 = in_card0 && ((pix_x < 10'd34) || (pix_x >= 10'd206) || (pix_y < 10'd352) || (pix_y >= 10'd420));
-
-    wire in_card1 = VIEW_MASTER && (pix_x >= 10'd224) && (pix_x < 10'd400) && (pix_y >= 10'd350) && (pix_y < 10'd422);
-    wire bd_card1 = in_card1 && ((pix_x < 10'd226) || (pix_x >= 10'd398) || (pix_y < 10'd352) || (pix_y >= 10'd420));
-
-    wire in_chg_box = VIEW_MASTER && (pix_x >= 10'd432) && (pix_x < 10'd608) && (pix_y >= 10'd350) && (pix_y < 10'd422);
-    wire bd_chg_box = in_chg_box && ((pix_x < 10'd434) || (pix_x >= 10'd606) || (pix_y < 10'd352) || (pix_y >= 10'd420));
-    wire in_chg_p0  = VIEW_MASTER && (pix_x >= 10'd452) && (pix_x < 10'd512) && (pix_y >= 10'd382) && (pix_y < 10'd404);
-    wire in_chg_p1  = VIEW_MASTER && (pix_x >= 10'd528) && (pix_x < 10'd588) && (pix_y >= 10'd382) && (pix_y < 10'd404);
-    wire slots_full = (r_slot0 != SKILL_EMPTY) && (r_slot1 != SKILL_EMPTY);
-
-    // Slave Banner Box
-    wire in_s_ban = !VIEW_MASTER && (pix_x >= 10'd64) && (pix_x < 10'd576) && (pix_y >= 10'd356) && (pix_y < 10'd412);
-    wire bd_s_ban = in_s_ban && ((pix_x < 10'd66) || (pix_x >= 10'd574) || (pix_y < 10'd358) || (pix_y >= 10'd410));
-
-    // Freeze side strips beside P1 (x=88..93) and P2 (x=546..551)
-    wire on_frz_p1_strip = r_freeze_p1 && (pix_y >= GRID_Y0) && (pix_y < GRID_Y1) &&
-                           (pix_x >= 10'd88) && (pix_x < 10'd94);
-    wire on_frz_p2_strip = r_freeze_p2 && (pix_y >= GRID_Y0) && (pix_y < GRID_Y1) &&
-                           (pix_x >= 10'd546) && (pix_x < 10'd552);
-
-    // -------------------------------------------------------------------------
-    // 8. Final Pixel Color Compositor & 1-Cycle Registered Output
+    // 9. Final Pixel Color Compositor & 1-Cycle Registered Output
     // -------------------------------------------------------------------------
     reg [11:0] rgb_comb;
 
     always @(*) begin
         rgb_comb = COL_BG_MARGIN;
 
-        if (pix_y < GRID_Y0) begin
-            // Top HUD bar
+        if (pix_y < 10'd62) begin
+            // Top HUD Bar
             rgb_comb = COL_BG_HUD;
-            if (pix_y >= 10'd78) begin
+            if (pix_y >= 10'd60) begin
+                rgb_comb = COL_THEME;
+            end else if (bd_phase_box) begin
+                rgb_comb = COL_THEME;
+            end else if (in_phase_box) begin
+                rgb_comb = COL_PANEL_IN;
+            end else if (bd_rnd_box) begin
                 rgb_comb = COL_BORDER_UI;
+            end else if (in_rnd_box) begin
+                rgb_comb = COL_PANEL_IN;
             end else if (in_p1_hp_bar) begin
-                rgb_comb = p1_pip_lit ? COL_GREEN : 12'h311;
+                rgb_comb = p1_pip_lit ? COL_THEME_P1 : 12'h123;
             end else if (in_p2_hp_bar) begin
-                rgb_comb = p2_pip_lit ? COL_GREEN : 12'h311;
+                rgb_comb = p2_pip_lit ? COL_THEME_P2 : 12'h311;
             end
+        end else if (pix_y < GRID_Y0) begin
+            // Coordinate header strip (A..N)
+            rgb_comb = COL_BG_MARGIN;
         end else if (pix_y >= GRID_Y1) begin
-            // Bottom bar
+            // Bottom Bar
             rgb_comb = COL_BG_HUD;
             if (pix_y <= 10'd337) begin
-                rgb_comb = COL_BORDER_UI;
+                rgb_comb = COL_THEME;
             end else if (bd_card0) begin
                 rgb_comb = skill_color(r_slot0);
             end else if (in_card0) begin
@@ -958,59 +1580,117 @@ module vga_renderer #(
             end else if (bd_chg_box) begin
                 rgb_comb = COL_BORDER_UI;
             end else if (in_chg_p0) begin
-                rgb_comb = (slots_full || r_charge_cnt) ? COL_CYAN : 12'h223;
+                rgb_comb = (slots_full || r_charge_cnt) ? COL_CYAN : 12'h123;
             end else if (in_chg_p1) begin
-                rgb_comb = slots_full ? COL_AMBER : 12'h223;
+                rgb_comb = slots_full ? COL_AMBER : 12'h123;
             end else if (in_chg_box) begin
                 rgb_comb = COL_CARD_EMPTY;
+            end else if (bd_sp_b0) begin
+                rgb_comb = COL_THEME;
+            end else if (in_sp_b0) begin
+                rgb_comb = COL_CARD_BG;
+            end else if (bd_sp_b1) begin
+                rgb_comb = COL_BORDER_UI;
+            end else if (in_sp_b1) begin
+                rgb_comb = COL_CARD_EMPTY;
+            end else if (bd_sp_b2) begin
+                rgb_comb = COL_GREEN;
+            end else if (in_sp_b2) begin
+                rgb_comb = r_local_ready ? COL_GREEN_BG : COL_CARD_EMPTY;
             end else if (bd_s_ban) begin
                 rgb_comb = !r_link_ok_p1 ? COL_RED :
-                           (r_banner_active ? skill_color({1'b0, r_banner_skill} + 3'd1) : COL_BORDER_UI);
+                           (r_banner_active ? skill_color({1'b0, r_banner_skill} + 3'd1) :
+                           ((r_screen == SCR_BATTLE && my_turn_now) ? COL_RETICLE : COL_BORDER_UI));
             end else if (in_s_ban) begin
-                rgb_comb = !r_link_ok_p1 ? 12'h300 : (r_banner_active ? COL_CARD_BG : COL_CARD_EMPTY);
+                rgb_comb = !r_link_ok_p1 ? COL_RED_BG : (r_banner_active ? COL_CARD_BG : COL_CARD_EMPTY);
+            end else if (bd_foot_pill) begin
+                rgb_comb = (r_screen == SCR_BATTLE && !VIEW_MASTER) ? COL_RETICLE : COL_THEME;
+            end else if (in_foot_pill) begin
+                rgb_comb = COL_PANEL_IN;
             end
         end else if (in_grid) begin
-            // 14x8 Battlefield layer priority (bottom -> top):
-            // Water -> Grid lines -> Ship hull -> Shot markers -> Sonar 2x2 -> Reticle -> G|H Divider
+            // 14x8 Battlefield Grid (or Framed Menu Overlay when SCR_MENU)
             rgb_comb = ((tile_col[0] ^ tile_row[0]) ? COL_WATER_A : COL_WATER_B);
 
             if (on_grid_ln) begin
                 rgb_comb = COL_GRID;
             end
+            if (on_p1_frame) begin
+                rgb_comb = COL_THEME_P1;
+            end else if (on_p2_frame) begin
+                rgb_comb = COL_THEME_P2;
+            end
 
-            if (tile_has_ship) begin
-                if (ship_sel_bd) begin
-                    rgb_comb = COL_RETICLE;
-                end else if (ship_box) begin
-                    if (!tile_ship_alive) begin
-                        rgb_comb = ship_bevel ? COL_SHIP_DARK : COL_SHIP_SUNK;
-                    end else if (tile_ship_seg_dmg) begin
-                        rgb_comb = ship_bevel ? 12'hF84 : COL_SHIP_DMG;
-                    end else begin
-                        rgb_comb = ship_bevel ? COL_SHIP_HI : COL_SHIP_OK;
+            if (show_menu && in_menu_card) begin
+                // Framed Menu Card sits over the center of the grid
+                rgb_comb = COL_PANEL_BG;
+                if (bd_menu_card) begin
+                    rgb_comb = COL_THEME;
+                end else if (on_menu_hr) begin
+                    rgb_comb = COL_BORDER_UI;
+                end else if (bd_m_btn_t) begin
+                    rgb_comb = r_round_lim_en ? COL_BTN_SEL_BD : COL_BORDER_DIM;
+                end else if (in_m_btn_t) begin
+                    rgb_comb = r_round_lim_en ? COL_BTN_SEL_BG : COL_PANEL_IN;
+                end else if (bd_m_btn_u) begin
+                    rgb_comb = !r_round_lim_en ? COL_BTN_SEL_BD : COL_BORDER_DIM;
+                end else if (in_m_btn_u) begin
+                    rgb_comb = !r_round_lim_en ? COL_BTN_SEL_BG : COL_PANEL_IN;
+                end else if (bd_m_btn_go) begin
+                    rgb_comb = both_links_ok ? COL_GREEN : COL_RED;
+                end else if (in_m_btn_go) begin
+                    rgb_comb = both_links_ok ? COL_GREEN_BG : COL_RED_BG;
+                end else if (bd_s_mode_box) begin
+                    rgb_comb = COL_THEME;
+                end else if (in_s_mode_box) begin
+                    rgb_comb = COL_PANEL_IN;
+                end
+            end else begin
+                // Active Battlefield: Connected Ships -> Markers -> Sonar -> Reticle -> G|H Divider
+                if (tile_has_ship) begin
+                    if (ship_sel_bd) begin
+                        rgb_comb = COL_RETICLE;
+                    end else if (ship_box) begin
+                        if (!tile_ship_alive) begin
+                            rgb_comb = (ship_bevel_dark || ship_seam) ? COL_SHIP_DARK : COL_SHIP_SUNK;
+                        end else if (tile_ship_seg_dmg) begin
+                            rgb_comb = ship_bevel_hi ? COL_SHIP_DMG_H : (ship_bevel_dark ? COL_SHIP_DARK : COL_SHIP_DMG);
+                        end else if (!tile_ship_p2) begin
+                            rgb_comb = ship_bevel_hi ? COL_P1_HI :
+                                       ((ship_bevel_dark || ship_seam || ship_deck_line) ? COL_P1_DARK : COL_P1_HULL);
+                        end else begin
+                            rgb_comb = ship_bevel_hi ? COL_P2_HI :
+                                       ((ship_bevel_dark || ship_seam || ship_deck_line) ? COL_P2_DARK : COL_P2_HULL);
+                        end
+
+                        if (bd_ship_tag_box) begin
+                            rgb_comb = COL_WHITE;
+                        end else if (in_ship_tag_box) begin
+                            rgb_comb = COL_SHIP_TAG;
+                        end
                     end
                 end
-            end
 
-            if ((cur_mark == MARK_MISS) && miss_dot) begin
-                rgb_comb = COL_MARK_MISS;
-            end else if ((cur_mark == MARK_HIT) && hit_cross) begin
-                rgb_comb = COL_MARK_HIT;
-            end
+                if ((cur_mark == MARK_MISS) && miss_dot) begin
+                    rgb_comb = COL_MARK_MISS;
+                end else if ((cur_mark == MARK_HIT) && hit_cross) begin
+                    rgb_comb = COL_MARK_HIT;
+                end
 
-            if (on_snr1_bd) begin
-                rgb_comb = r_snr_p1_det ? ((pix_x[2] ^ pix_y[2]) ? COL_SONAR_DET : COL_SONAR_DET2) : COL_SONAR_CLR;
-            end
-            if (on_snr2_bd) begin
-                rgb_comb = r_snr_p2_det ? ((pix_x[2] ^ pix_y[2]) ? COL_SONAR_DET : COL_SONAR_DET2) : COL_SONAR_CLR;
-            end
+                if (on_snr1_bd) begin
+                    rgb_comb = r_snr_p1_det ? ((pix_x[2] ^ pix_y[2]) ? COL_SONAR_DET : COL_SONAR_DET2) : COL_SONAR_CLR;
+                end
+                if (on_snr2_bd) begin
+                    rgb_comb = r_snr_p2_det ? ((pix_x[2] ^ pix_y[2]) ? COL_SONAR_DET : COL_SONAR_DET2) : COL_SONAR_CLR;
+                end
 
-            if (aim_border) begin
-                rgb_comb = COL_RETICLE;
-            end
+                if (aim_border) begin
+                    rgb_comb = COL_RETICLE;
+                end
 
-            if (on_divider) begin
-                rgb_comb = COL_DIVIDER;
+                if (on_divider) begin
+                    rgb_comb = COL_DIVIDER;
+                end
             end
         end else begin
             // Left/Right side margins
@@ -1020,7 +1700,7 @@ module vga_renderer #(
             end
         end
 
-        // Crisp bitmap text sits on top of HUD / Margin / Bottom bar backgrounds
+        // Crisp bitmap text sits on top of HUD / Menu / Ship Tags / Bottom bar
         if (txt_on) begin
             rgb_comb = txt_color;
         end

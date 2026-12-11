@@ -2,8 +2,8 @@
 
 // module: top_board_slave
 // purpose: Parameterized Slave top-level integration for Digilent Nexys 4 DDR.
-//            - IS_P2 = 0: Board 1 (Player 1, cols A-G, Pmod JA <-> Master Pmod JC)
-//            - IS_P2 = 1: Board 2 (Player 2, cols H-N, Pmod JC <-> Master Pmod JA)
+//            - IS_P2 = 0: Board 1 (Player 1, cols A-G, Pmod JA <-> Master Pmod JD)
+//            - IS_P2 = 1: Board 2 (Player 2, cols H-N, Pmod JD <-> Master Pmod JA)
 //          integrates:
 //            - clk_gen_vga (phase-aligned 100 MHz system + 25 MHz VGA pixel clocks)
 //            - physical UART + Layer-2 link_ctrl
@@ -27,7 +27,7 @@ module top_board_slave #(
     input  wire        ps2_clk,    // F4
     input  wire        ps2_data,   // B2
 
-    // Inter-board UART (JA on P1, JC on P2)
+    // Inter-board UART (JA on P1, JD on P2)
     output wire        uart_tx,
     input  wire        uart_rx,
 

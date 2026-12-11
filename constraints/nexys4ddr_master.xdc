@@ -1,6 +1,6 @@
 ## Board 3 (Master) constraints for Digilent Nexys 4 DDR
 ## Top module: top_board_master.v
-## UART links: JC (Link 1 <-> Board 1 P1), JA (Link 2 <-> Board 2 P2)
+## UART links: JD (Link 1 <-> Board 1 P1), JA (Link 2 <-> Board 2 P2)
 
 ## Clock (100 MHz)
 set_property -dict { PACKAGE_PIN E3    IOSTANDARD LVCMOS33 } [get_ports { clk }];
@@ -50,12 +50,12 @@ set_property -dict { PACKAGE_PIN D8    IOSTANDARD LVCMOS33 } [get_ports { vga_b[
 set_property -dict { PACKAGE_PIN B11   IOSTANDARD LVCMOS33 } [get_ports { vga_hs }];
 set_property -dict { PACKAGE_PIN B12   IOSTANDARD LVCMOS33 } [get_ports { vga_vs }];
 
-## Link 1: Pmod JC <-> Board 1 (Slave P1)
-set_property -dict { PACKAGE_PIN K1    IOSTANDARD LVCMOS33 } [get_ports { p1_uart_rx }];
-set_property -dict { PACKAGE_PIN F6    IOSTANDARD LVCMOS33 } [get_ports { p1_uart_tx }];
+## Link 1: Pmod JD <-> Board 1 (Slave P1) Pmod JA
+set_property -dict { PACKAGE_PIN H4    IOSTANDARD LVCMOS33 } [get_ports { p1_uart_rx }];
+set_property -dict { PACKAGE_PIN H1    IOSTANDARD LVCMOS33 } [get_ports { p1_uart_tx }];
 set_property PULLUP TRUE [get_ports { p1_uart_rx }];
 
-## Link 2: Pmod JA <-> Board 2 (Slave P2)
+## Link 2: Pmod JA <-> Board 2 (Slave P2) Pmod JD
 set_property -dict { PACKAGE_PIN C17   IOSTANDARD LVCMOS33 } [get_ports { p2_uart_tx }];
 set_property -dict { PACKAGE_PIN D18   IOSTANDARD LVCMOS33 } [get_ports { p2_uart_rx }];
 set_property PULLUP TRUE [get_ports { p2_uart_rx }];

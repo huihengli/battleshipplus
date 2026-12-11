@@ -223,8 +223,8 @@ module tb_vga_renderer;
             $error("G|H divider color mismatch: m=%03h s=%03h", m_fb[120][320], s_fb[120][320]);
             err_cnt++;
         end
-        // 2. P1 intact BB at (1,1), interior pixel (10,10) -> #BBB on both Master & Slave
-        if (tile_px(m_fb, 1, 1, 10, 10) !== 12'hBBB || tile_px(s_fb, 1, 1, 10, 10) !== 12'hBBB) begin
+        // 2. P1 intact BB at (1,1), interior pixel (10,10) -> #27D (Blue P1 hull) on both Master & Slave
+        if (tile_px(m_fb, 1, 1, 10, 10) !== 12'h27D || tile_px(s_fb, 1, 1, 10, 10) !== 12'h27D) begin
             $error("P1 intact BB color mismatch: m=%03h s=%03h", tile_px(m_fb, 1, 1, 10, 10), tile_px(s_fb, 1, 1, 10, 10));
             err_cnt++;
         end
@@ -238,8 +238,8 @@ module tb_vga_renderer;
             $error("P1 sunk PB color mismatch: m=%03h s=%03h", tile_px(m_fb, 4, 5, 6, 10), tile_px(s_fb, 4, 5, 6, 10));
             err_cnt++;
         end
-        // 5. FOG-OF-WAR CHECK: P2 alive BB at (8,1) MUST show #BBB on Master, but WATER (#124/#125) on Slave P1!
-        if (tile_px(m_fb, 8, 1, 10, 10) !== 12'hBBB) begin
+        // 5. FOG-OF-WAR CHECK: P2 alive BB at (8,1) MUST show #C23 (Red P2 hull) on Master, but WATER (#124/#125) on Slave P1!
+        if (tile_px(m_fb, 8, 1, 10, 10) !== 12'hC23) begin
             $error("Master missing P2 alive BB at (8,1): %03h", tile_px(m_fb, 8, 1, 10, 10));
             err_cnt++;
         end

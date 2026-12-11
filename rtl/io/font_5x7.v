@@ -2,7 +2,7 @@
 
 // module: font_5x7
 // purpose: compact combinational 5x7 bitmap font ROM for BattleshipPlus VGA HUD & banners.
-//          supports uppercase A-Z, digits 0-9, and basic HUD punctuation (: / - ! | [ ] .).
+//          supports uppercase A-Z, digits 0-9, and basic HUD punctuation (: / - ! | [ ] ( ) + < > .).
 
 module font_5x7 (
     input  wire [6:0] ascii, // 7-bit ASCII code
@@ -391,6 +391,34 @@ module font_5x7 (
                 3'd6: row_bits = 5'b00100;
                 default: row_bits = 5'b00000;
             endcase
+            7'd40: case (row) // '('
+                3'd0: row_bits = 5'b00010;
+                3'd1: row_bits = 5'b00100;
+                3'd2: row_bits = 5'b01000;
+                3'd3: row_bits = 5'b01000;
+                3'd4: row_bits = 5'b01000;
+                3'd5: row_bits = 5'b00100;
+                3'd6: row_bits = 5'b00010;
+                default: row_bits = 5'b00000;
+            endcase
+            7'd41: case (row) // ')'
+                3'd0: row_bits = 5'b01000;
+                3'd1: row_bits = 5'b00100;
+                3'd2: row_bits = 5'b00010;
+                3'd3: row_bits = 5'b00010;
+                3'd4: row_bits = 5'b00010;
+                3'd5: row_bits = 5'b00100;
+                3'd6: row_bits = 5'b01000;
+                default: row_bits = 5'b00000;
+            endcase
+            7'd43: case (row) // '+'
+                3'd1: row_bits = 5'b00100;
+                3'd2: row_bits = 5'b00100;
+                3'd3: row_bits = 5'b11111;
+                3'd4: row_bits = 5'b00100;
+                3'd5: row_bits = 5'b00100;
+                default: row_bits = 5'b00000;
+            endcase
             7'd45: case (row) // '-'
                 3'd3: row_bits = 5'b01110;
                 default: row_bits = 5'b00000;
@@ -412,6 +440,22 @@ module font_5x7 (
             7'd58: case (row) // ':'
                 3'd2: row_bits = 5'b00100;
                 3'd5: row_bits = 5'b00100;
+                default: row_bits = 5'b00000;
+            endcase
+            7'd60: case (row) // '<'
+                3'd1: row_bits = 5'b00010;
+                3'd2: row_bits = 5'b00100;
+                3'd3: row_bits = 5'b01000;
+                3'd4: row_bits = 5'b00100;
+                3'd5: row_bits = 5'b00010;
+                default: row_bits = 5'b00000;
+            endcase
+            7'd62: case (row) // '>'
+                3'd1: row_bits = 5'b01000;
+                3'd2: row_bits = 5'b00100;
+                3'd3: row_bits = 5'b00010;
+                3'd4: row_bits = 5'b00100;
+                3'd5: row_bits = 5'b01000;
                 default: row_bits = 5'b00000;
             endcase
             7'd91: case (row) // '['

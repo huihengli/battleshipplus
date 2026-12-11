@@ -1,6 +1,6 @@
 ## Board 2 (Slave P2, cols H-N) constraints for Digilent Nexys 4 DDR
 ## Top module: top_board_slave.v (IS_P2 = 1)
-## UART link: Pmod JC <-> Board 3 (Master) Pmod JA
+## UART link: Pmod JD <-> Board 3 (Master) Pmod JA
 
 ## Clock (100 MHz)
 set_property -dict { PACKAGE_PIN E3    IOSTANDARD LVCMOS33 } [get_ports { clk }];
@@ -50,9 +50,9 @@ set_property -dict { PACKAGE_PIN D8    IOSTANDARD LVCMOS33 } [get_ports { vga_b[
 set_property -dict { PACKAGE_PIN B11   IOSTANDARD LVCMOS33 } [get_ports { vga_hs }];
 set_property -dict { PACKAGE_PIN B12   IOSTANDARD LVCMOS33 } [get_ports { vga_vs }];
 
-## Link 2: Pmod JC <-> Board 3 (Master) Pmod JA
-set_property -dict { PACKAGE_PIN K1    IOSTANDARD LVCMOS33 } [get_ports { uart_rx }];
-set_property -dict { PACKAGE_PIN F6    IOSTANDARD LVCMOS33 } [get_ports { uart_tx }];
+## Link 2: Pmod JD <-> Board 3 (Master) Pmod JA
+set_property -dict { PACKAGE_PIN H4    IOSTANDARD LVCMOS33 } [get_ports { uart_rx }];
+set_property -dict { PACKAGE_PIN H1    IOSTANDARD LVCMOS33 } [get_ports { uart_tx }];
 set_property PULLUP TRUE [get_ports { uart_rx }];
 
 ## Configuration options
