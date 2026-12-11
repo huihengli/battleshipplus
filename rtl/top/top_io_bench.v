@@ -44,6 +44,12 @@ module top_io_bench #(
     output wire [7:0]  an,
 
     output wire [15:0] led,
+    output wire        led16_r,
+    output wire        led16_g,
+    output wire        led16_b,
+    output wire        led17_r,
+    output wire        led17_g,
+    output wire        led17_b,
     output wire        vga_hs,
     output wire        vga_vs,
     output wire [3:0]  vga_r,
@@ -257,18 +263,49 @@ module top_io_bench #(
         end
     end
 
+    wire bench_hit_pulse = in_ok && (cur_aim_mark == MARK_MISS);
+    reg [24:0] hit_flash_cnt;
+    always @(posedge clk_100) begin
+        if (!rst_100_n)                  hit_flash_cnt <= 25'd0;
+        else if (bench_hit_pulse)        hit_flash_cnt <= 25'd25_000_000;
+        else if (hit_flash_cnt != 25'd0) hit_flash_cnt <= hit_flash_cnt - 25'd1;
+    end
+    wire hit_flash = (hit_flash_cnt != 25'd0);
+
     audio_sfx u_audio (
         .clk       (clk_100),
         .rst_n     (rst_100_n),
         .audio_en  (sw_s[0]),
         .sfx_click (in_up | in_dn | in_lt | in_rt | key_sel1 | key_sel2),
         .sfx_miss  (in_ok && (cur_aim_mark == MARK_NONE)),
-        .sfx_hit   (in_ok && (cur_aim_mark == MARK_MISS)),
+        .sfx_hit   (bench_hit_pulse),
         .sfx_sunk  (key_esc),
         .sfx_skill (in_rot | key_sel3 | key_mode),
         .sfx_win   (1'b0),
+        .sfx_jam   (1'b0),
         .aud_pwm   (aud_pwm),
         .aud_sd    (aud_sd)
+    );
+
+    rgb_status_leds #(
+        .VIEW_MASTER (VIEW_MASTER),
+        .IS_P2       (1'b0)
+    ) u_rgb_leds (
+        .clk          (clk_100),
+        .rst_n        (rst_100_n),
+        .screen       (SCR_BATTLE),
+        .turn         (TURN_P1),
+        .link_ok      (1'b1),
+        .ready_ok     (1'b1),
+        .frozen       (freeze_p1),
+        .skill_active (banner_active | sonar_p1_det),
+        .alert_flash  (hit_flash),
+        .led16_r      (led16_r),
+        .led16_g      (led16_g),
+        .led16_b      (led16_b),
+        .led17_r      (led17_r),
+        .led17_g      (led17_g),
+        .led17_b      (led17_b)
     );
 
     seven_seg_mux #(
@@ -367,6 +404,8 @@ module top_io_bench #(
         .link_ok_p2     (1'b1),
         .crt_mode       (sw_s[2]),
         .easter_egg     (sw_s[3]),
+        .place_err_flash(1'b0),
+        .hit_flash      (hit_flash),
         .vga_hs         (vga_hs),
         .vga_vs         (vga_vs),
         .vga_r          (vga_r),

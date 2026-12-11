@@ -141,6 +141,15 @@
 | `LD7:6` | `turn` (`01`=P1, `10`=P2) | `turn` |
 | `LD11:8` | `link_err_p1[3:0]` (should stay `0000`) | `link_err_cnt[3:0]` (should stay `0000`) |
 | `LD15:12` | `link_err_p2[3:0]` (should stay `0000`) | `link_err_cnt[7:4]` (should stay `0000`) |
+| **`LD16` (RGB)** | **Green** (links OK / both Ready), **Blue/Red** (P1/P2 turn), **Red flash** (hit), **Green/Amber pulse** (Victory) | **Blue/Red** (Menu standby), **Amber → Green** (Placing → Ready), **Green/Amber** (Your Turn / Waiting), **Red flash** (blocked move or hit) |
+| **`LD17` (RGB)** | **Blinking Red** (link fault), **Cyan** (Freeze active), **Purple** (skill card ready) | **Blinking Red** (link fault), **Cyan** (Frozen), **Purple** (skill banner / Sonar active) |
+
+### Quality-of-Life Visual & Audio Polish (All 3 Displays)
+- **Live Ready-Lock Frames (`PLACEMENT`):** P1's half-board (`A–G`) switches from Blue to a thick **Green** border the instant P1 locks Ready (and P2's `H–N` turns **Green** when P2 locks Ready), visible live on all connected monitors.
+- **Blocked-Placement Feedback:** Trying to move or rotate a ship out of bounds or onto another ship triggers a **0.35 s red ship flash**, a **`BLOCKED! OUT OF ZONE OR OVERLAP!`** status banner, a **red `LD16` flash**, and a low-pitched **jam buzz** on PWM audio.
+- **Active Aiming Ruler Highlights (`BATTLE`):** On Slave monitors, the aiming reticle's active column letter (`A–N`) and row digits (`1–8`) light up in bright gold with highlighted ruler tabs.
+- **Bobbing Alive Fleet HP Pips:** Alive HP blocks in the 100 px Info Bar gently bob at 60 Hz while damaged blocks stay dark and flat.
+- **Centered `VICTORY` Ribbon Overlay:** Displays `CAPTAIN 1 WINS!` / `CAPTAIN 2 WINS!` / `MATCH DRAW!`, final HP summary (`P1:X/7  P2:Y/7`), and reset prompt while keeping revealed fleets visible above and below.
 
 ---
 

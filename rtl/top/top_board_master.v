@@ -59,8 +59,14 @@ module top_board_master #(
     output wire        p2_uart_tx, // C17 (JA1)
     input  wire        p2_uart_rx, // D18 (JA2)
 
-    // Diagnostics & VGA (640x480 @ 60 Hz RGB444)
+    // Diagnostics, RGB Status LEDs (LD16/LD17) & VGA (640x480 @ 60 Hz RGB444)
     output wire [15:0] led,
+    output wire        led16_r,
+    output wire        led16_g,
+    output wire        led16_b,
+    output wire        led17_r,
+    output wire        led17_g,
+    output wire        led17_b,
     output wire        vga_hs,
     output wire        vga_vs,
     output wire [3:0]  vga_r,
@@ -424,7 +430,17 @@ module top_board_master #(
     wire sfx_hit   = (screen == SCR_BATTLE)  && ((p1_hp < prev_p1_hp) || (p2_hp < prev_p2_hp));
     wire sfx_miss  = (screen == SCR_BATTLE)  && (prev_screen == SCR_BATTLE) && (turn != prev_turn) && !sfx_hit;
     wire sfx_skill = (last_skill_seq != prev_sk_seq);
-    wire sfx_click = m_key_start | m_key_mode | m_key_esc;
+    wire sfx_jam   = (screen == SCR_MENU) && m_key_start && !(link_ok_p1 && link_ok_p2);
+    wire sfx_click = (m_key_start && !sfx_jam) | m_key_mode | m_key_esc;
+
+    // 0.25 s impact flash timer for VGA border & RGB LD16
+    reg [24:0] hit_flash_cnt;
+    always @(posedge clk_100) begin
+        if (!rst_100_n)               hit_flash_cnt <= 25'd0;
+        else if (sfx_hit || sfx_sunk) hit_flash_cnt <= 25'd25_000_000;
+        else if (hit_flash_cnt != 25'd0) hit_flash_cnt <= hit_flash_cnt - 25'd1;
+    end
+    wire hit_flash = (hit_flash_cnt != 25'd0);
 
     audio_sfx u_audio (
         .clk       (clk_100),
@@ -436,8 +452,30 @@ module top_board_master #(
         .sfx_sunk  (sfx_sunk),
         .sfx_skill (sfx_skill),
         .sfx_win   (sfx_win),
+        .sfx_jam   (sfx_jam),
         .aud_pwm   (aud_pwm),
         .aud_sd    (aud_sd)
+    );
+
+    rgb_status_leds #(
+        .VIEW_MASTER (1'b1),
+        .IS_P2       (1'b0)
+    ) u_rgb_leds (
+        .clk          (clk_100),
+        .rst_n        (rst_100_n),
+        .screen       (screen),
+        .turn         (turn),
+        .link_ok      (link_ok_p1 && link_ok_p2),
+        .ready_ok     (p1_ready && p2_ready),
+        .frozen       (freeze_p1 || freeze_p2),
+        .skill_active ((slot0 != SKILL_EMPTY) || (slot1 != SKILL_EMPTY)),
+        .alert_flash  (hit_flash),
+        .led16_r      (led16_r),
+        .led16_g      (led16_g),
+        .led16_b      (led16_b),
+        .led17_r      (led17_r),
+        .led17_g      (led17_g),
+        .led17_b      (led17_b)
     );
 
     seven_seg_mux #(
@@ -530,6 +568,8 @@ module top_board_master #(
         .link_ok_p2     (link_ok_p2),
         .crt_mode       (sw_s[2]),
         .easter_egg     (sw_s[3]),
+        .place_err_flash(1'b0),
+        .hit_flash      (hit_flash),
         .vga_hs         (vga_hs),
         .vga_vs         (vga_vs),
         .vga_r          (vga_r),

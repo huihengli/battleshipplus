@@ -7,6 +7,7 @@
 //          2. audio_sfx: verifies mute gating (audio_en=0) and PWM tone generation on SFX trigger.
 //          3. seven_seg_mux: verifies one-hot active-low anode scan and HUD vs telemetry output.
 //          4. btn_debounce: verifies glitch rejection and clean single-cycle rising-edge pulse.
+//          5. rgb_status_leds: verifies PWM dimming & turn/ready/alert RGB encoding on LD16/LD17.
 
 module tb_peripherals;
     `include "game_defs.vh"
@@ -113,6 +114,7 @@ module tb_peripherals;
     // -------------------------------------------------------------------------
     reg  audio_en = 1'b0;
     reg  sfx_hit  = 1'b0;
+    reg  sfx_jam  = 1'b0;
     wire aud_pwm, aud_sd;
 
     audio_sfx #(.TICK_DIV(10)) u_aud (
@@ -125,8 +127,38 @@ module tb_peripherals;
         .sfx_sunk  (1'b0),
         .sfx_skill (1'b0),
         .sfx_win   (1'b0),
+        .sfx_jam   (sfx_jam),
         .aud_pwm   (aud_pwm),
         .aud_sd    (aud_sd)
+    );
+
+    reg [1:0] rgb_scr  = SCR_PLACEMENT;
+    reg [1:0] rgb_turn = TURN_P1;
+    reg       rgb_rdy  = 1'b1;
+    reg       rgb_alrt = 1'b0;
+    wire      rgb16_r, rgb16_g, rgb16_b, rgb17_r, rgb17_g, rgb17_b;
+
+    rgb_status_leds #(
+        .VIEW_MASTER (1'b0),
+        .IS_P2       (1'b0),
+        .PWM_DUTY    (8),
+        .BLINK_BIT   (2)
+    ) u_rgb (
+        .clk          (clk),
+        .rst_n        (rst_n),
+        .screen       (rgb_scr),
+        .turn         (rgb_turn),
+        .link_ok      (1'b1),
+        .ready_ok     (rgb_rdy),
+        .frozen       (1'b0),
+        .skill_active (1'b1),
+        .alert_flash  (rgb_alrt),
+        .led16_r      (rgb16_r),
+        .led16_g      (rgb16_g),
+        .led16_b      (rgb16_b),
+        .led17_r      (rgb17_r),
+        .led17_g      (rgb17_g),
+        .led17_b      (rgb17_b)
     );
 
     wire [6:0] seg;
@@ -247,8 +279,23 @@ module tb_peripherals;
             err_cnt = err_cnt + 1;
         end
 
+        // T7: RGB Status LEDs (LD16 = Green when Ready, Red on alert; LD17 = Purple when skill_active)
+        rgb_scr = SCR_PLACEMENT; rgb_rdy = 1'b1; rgb_alrt = 1'b0;
+        @(posedge clk); #1;
+        if (rgb16_g !== 1'b1 || rgb16_r !== 1'b0 || rgb17_r !== 1'b1 || rgb17_b !== 1'b1) begin
+            $display("ERR: RGB LEDs mismatch in READY+SKILL: 16=%b%b%b 17=%b%b%b",
+                     rgb16_r, rgb16_g, rgb16_b, rgb17_r, rgb17_g, rgb17_b);
+            err_cnt = err_cnt + 1;
+        end
+        rgb_alrt = 1'b1;
+        @(posedge clk); #1;
+        if (rgb16_r !== 1'b1 || rgb16_g !== 1'b0) begin
+            $display("ERR: RGB LD16 did not flash RED on alert_flash!");
+            err_cnt = err_cnt + 1;
+        end
+
         if (err_cnt == 0)
-            $display("PASS: tb_peripherals (ADXL362 SPI + PWM Audio + 7-Seg + Debouncer verified with 0 errors)");
+            $display("PASS: tb_peripherals (ADXL362 SPI + PWM Audio + 7-Seg + Debouncer + RGB LEDs verified with 0 errors)");
         else
             $display("FAIL: tb_peripherals (%0d errors)", err_cnt);
         $finish;

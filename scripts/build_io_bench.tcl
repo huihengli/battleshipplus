@@ -20,6 +20,7 @@ foreach f [list \
     "$root/rtl/io/btn_debounce.v" \
     "$root/rtl/io/adxl362_spi.v" \
     "$root/rtl/io/audio_sfx.v" \
+    "$root/rtl/io/rgb_status_leds.v" \
     "$root/rtl/io/seven_seg_mux.v" \
     "$root/rtl/io/vga_timing.v" \
     "$root/rtl/io/font_5x7.v" \

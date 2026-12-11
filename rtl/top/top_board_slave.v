@@ -58,8 +58,14 @@ module top_board_slave #(
     output wire        uart_tx,
     input  wire        uart_rx,
 
-    // Diagnostics & VGA (640x480 @ 60 Hz RGB444)
+    // Diagnostics, RGB Status LEDs (LD16/LD17) & VGA (640x480 @ 60 Hz RGB444)
     output wire [15:0] led,
+    output wire        led16_r,
+    output wire        led16_g,
+    output wire        led16_b,
+    output wire        led17_r,
+    output wire        led17_g,
+    output wire        led17_b,
     output wire        vga_hs,
     output wire        vga_vs,
     output wire [3:0]  vga_r,
@@ -263,7 +269,7 @@ module top_board_slave #(
     wire         local_ready;
     wire [3:0]   aim_col;
     wire [2:0]   aim_row;
-    wire         fire_pending_unused, place_err_unused;
+    wire         fire_pending_unused, place_err_pulse;
     wire [1:0]   screen, turn, winner;
     wire         round_limit_en;
     wire [3:0]   rounds_left;
@@ -317,7 +323,7 @@ module top_board_slave #(
         .aim_col              (aim_col),
         .aim_row              (aim_row),
         .fire_pending         (fire_pending_unused),
-        .place_err_pulse      (place_err_unused),
+        .place_err_pulse      (place_err_pulse),
         .screen               (screen),
         .turn                 (turn),
         .winner               (winner),
@@ -378,6 +384,24 @@ module top_board_slave #(
     wire sfx_miss  = (screen == SCR_BATTLE)  && (prev_screen == SCR_BATTLE) && (turn != prev_turn) && !sfx_hit;
     wire sfx_click = in_up | in_dn | in_lt | in_rt | in_rot | in_ok | key_sel1 | key_sel2 | key_sel3 | key_tab;
 
+    // 0.35 s blocked-placement flash & 0.25 s impact flash timers for VGA & RGB LD16
+    reg [25:0] err_flash_cnt;
+    reg [24:0] hit_flash_cnt;
+    always @(posedge clk_100) begin
+        if (!rst_100_n) begin
+            err_flash_cnt <= 26'd0;
+            hit_flash_cnt <= 25'd0;
+        end else begin
+            if (place_err_pulse)                err_flash_cnt <= 26'd35_000_000;
+            else if (err_flash_cnt != 26'd0)    err_flash_cnt <= err_flash_cnt - 26'd1;
+
+            if (sfx_hit || sfx_sunk)            hit_flash_cnt <= 25'd25_000_000;
+            else if (hit_flash_cnt != 25'd0)    hit_flash_cnt <= hit_flash_cnt - 25'd1;
+        end
+    end
+    wire place_err_flash = (err_flash_cnt != 26'd0);
+    wire hit_flash       = (hit_flash_cnt != 25'd0);
+
     audio_sfx u_audio (
         .clk       (clk_100),
         .rst_n     (rst_100_n),
@@ -388,8 +412,30 @@ module top_board_slave #(
         .sfx_sunk  (sfx_sunk),
         .sfx_skill (banner_pulse),
         .sfx_win   (sfx_win),
+        .sfx_jam   (place_err_pulse),
         .aud_pwm   (aud_pwm),
         .aud_sd    (aud_sd)
+    );
+
+    rgb_status_leds #(
+        .VIEW_MASTER (1'b0),
+        .IS_P2       (IS_P2)
+    ) u_rgb_leds (
+        .clk          (clk_100),
+        .rst_n        (rst_100_n),
+        .screen       (screen),
+        .turn         (turn),
+        .link_ok      (link_ok),
+        .ready_ok     (local_ready),
+        .frozen       (IS_P2 ? freeze_p2 : freeze_p1),
+        .skill_active (banner_active | (sonar_valid && (sonar_ttl != 2'd0))),
+        .alert_flash  (place_err_flash | hit_flash),
+        .led16_r      (led16_r),
+        .led16_g      (led16_g),
+        .led16_b      (led16_b),
+        .led17_r      (led17_r),
+        .led17_g      (led17_g),
+        .led17_b      (led17_b)
     );
 
     seven_seg_mux #(
@@ -488,6 +534,8 @@ module top_board_slave #(
         .link_ok_p2     (1'b1),
         .crt_mode       (sw_s[2]),
         .easter_egg     (sw_s[3]),
+        .place_err_flash(place_err_flash),
+        .hit_flash      (hit_flash),
         .vga_hs         (vga_hs),
         .vga_vs         (vga_vs),
         .vga_r          (vga_r),

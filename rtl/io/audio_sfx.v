@@ -9,6 +9,7 @@
 //            - sfx_sunk  : dramatic 3-note descending alarm
 //            - sfx_skill : rising 3-note global skill arpeggio
 //            - sfx_win   : 4-note triumphant victory fanfare
+//            - sfx_jam   : low 2-pulse blocked/error buzz (placement wall or link wait)
 
 module audio_sfx #(
     parameter integer TICK_DIV = 100_000 // 1 ms tick at 100 MHz
@@ -23,6 +24,7 @@ module audio_sfx #(
     input  wire sfx_sunk,
     input  wire sfx_skill,
     input  wire sfx_win,
+    input  wire sfx_jam,
 
     output wire aud_pwm,
     output wire aud_sd
@@ -35,6 +37,7 @@ module audio_sfx #(
     localparam [2:0] ID_SUNK  = 3'd4;
     localparam [2:0] ID_SKILL = 3'd5;
     localparam [2:0] ID_WIN   = 3'd6;
+    localparam [2:0] ID_JAM   = 3'd7;
 
     // Half-period counts at 100 MHz (100_000_000 / (2 * freq))
     localparam [19:0] HP_1320HZ = 20'd37_879;
@@ -94,6 +97,10 @@ module audio_sfx #(
                 else if (ms_elapsed < 10'd360) cur_hp = HP_784HZ;
                 else                           cur_hp = HP_1046HZ;
             end
+            ID_JAM: begin
+                if      (ms_elapsed < 10'd60) cur_hp = HP_220HZ;
+                else                          cur_hp = HP_160HZ;
+            end
             default: begin
                 cur_hp = HP_440HZ;
             end
@@ -139,6 +146,11 @@ module audio_sfx #(
             end else if (sfx_miss) begin
                 active_id  <= ID_MISS;
                 ms_rem     <= 10'd150;
+                ms_elapsed <= 10'd0;
+                ms_div     <= 17'd0;
+            end else if (sfx_jam) begin
+                active_id  <= ID_JAM;
+                ms_rem     <= 10'd140;
                 ms_elapsed <= 10'd0;
                 ms_div     <= 17'd0;
             end else if (sfx_click && (active_id == ID_NONE)) begin

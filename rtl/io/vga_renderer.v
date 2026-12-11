@@ -73,9 +73,11 @@ module vga_renderer #(
     input  wire         link_ok_p1,
     input  wire         link_ok_p2,
 
-    // Visual feature toggles from board switches (safe to tie 1'b0 in legacy benches)
+    // Visual feature toggles & QoL feedback from board logic (safe to tie 1'b0 in legacy benches)
     input  wire         crt_mode,        // SW[2]: retro CRT naval radar scanlines
     input  wire         easter_egg,      // SW[3]: Group O ES2E3 telemetry crest
+    input  wire         place_err_flash, // Slave: flashes selected ship red on blocked move/rotate
+    input  wire         hit_flash,       // Brief impact pulse on fresh ship hit
 
     // Registered VGA outputs (1-cycle pipelined)
     output reg          vga_hs,
@@ -116,6 +118,7 @@ module vga_renderer #(
     reg [1:0]   r_banner_skill;
     reg         r_link_ok_p1, r_link_ok_p2;
     reg         r_crt_mode, r_easter_egg;
+    reg         r_place_err_flash, r_hit_flash;
 
     wire in_vblank = (pix_y >= 10'd480);
 
@@ -159,8 +162,10 @@ module vga_renderer #(
             r_banner_skill  <= LAST_SHOVE;
             r_link_ok_p1    <= 1'b0;
             r_link_ok_p2    <= 1'b0;
-            r_crt_mode      <= 1'b0;
-            r_easter_egg    <= 1'b0;
+            r_crt_mode        <= 1'b0;
+            r_easter_egg      <= 1'b0;
+            r_place_err_flash <= 1'b0;
+            r_hit_flash       <= 1'b0;
         end else begin
             vblank_prev <= in_vblank;
             if (in_vblank && !vblank_prev) begin
@@ -204,8 +209,10 @@ module vga_renderer #(
                 r_banner_skill  <= banner_skill;
                 r_link_ok_p1    <= link_ok_p1;
                 r_link_ok_p2    <= link_ok_p2;
-                r_crt_mode      <= crt_mode;
-                r_easter_egg    <= easter_egg;
+                r_crt_mode        <= crt_mode;
+                r_easter_egg      <= easter_egg;
+                r_place_err_flash <= place_err_flash;
+                r_hit_flash       <= hit_flash;
             end
         end
     end
@@ -577,15 +584,35 @@ module vga_renderer #(
     wire on_divider    = in_grid && (pix_x >= 10'd319) && (pix_x <= 10'd321);
     wire on_grid_ln    = in_grid && ((loc_x == 5'd0) || (loc_y == 5'd0) ||
                                      (pix_x == (GRID_X1 - 10'd1)) || (pix_y == (GRID_Y1 - 10'd1)));
+    wire p1_rdy_thick  = (r_screen == SCR_PLACEMENT) && r_p1_ready;
+    wire p2_rdy_thick  = (r_screen == SCR_PLACEMENT) && r_p2_ready;
     wire on_p1_frame   = in_grid && (pix_x < 10'd319) &&
-                         ((pix_x == GRID_X0) || (pix_y == GRID_Y0) || (pix_y == (GRID_Y1 - 10'd1)));
+                         ((pix_x == GRID_X0) || (pix_y == GRID_Y0) || (pix_y == (GRID_Y1 - 10'd1)) ||
+                          (p1_rdy_thick && ((pix_x == (GRID_X0 + 10'd1)) || (pix_y == (GRID_Y0 + 10'd1)) || (pix_y == (GRID_Y1 - 10'd2)))));
     wire on_p2_frame   = in_grid && (pix_x > 10'd321) &&
-                         ((pix_x == (GRID_X1 - 10'd1)) || (pix_y == GRID_Y0) || (pix_y == (GRID_Y1 - 10'd1)));
+                         ((pix_x == (GRID_X1 - 10'd1)) || (pix_y == GRID_Y0) || (pix_y == (GRID_Y1 - 10'd1)) ||
+                          (p2_rdy_thick && ((pix_x == (GRID_X1 - 10'd2)) || (pix_y == (GRID_Y0 + 10'd1)) || (pix_y == (GRID_Y1 - 10'd2)))));
+
+    // Active Aiming Column & Row Ruler Highlights (Slave BATTLE QoL)
+    wire aim_ui_en      = !VIEW_MASTER && (r_screen == SCR_BATTLE);
+    wire in_aim_col_hdr = aim_ui_en && (pix_y >= 10'd101) && (pix_y < 10'd115) &&
+                          (pix_x >= GRID_X0) && (pix_x < GRID_X1) && (tile_col == r_aim_col);
+    wire in_aim_row_hdr = aim_ui_en && (pix_y >= GRID_Y0) && (pix_y < GRID_Y1) &&
+                          (tile_row == r_aim_row) && (loc_y >= 5'd6) && (loc_y <= 5'd25) &&
+                          (((pix_x >= 10'd70) && (pix_x <= 10'd86)) || ((pix_x >= 10'd552) && (pix_x <= 10'd568)));
 
     // -------------------------------------------------------------------------
-    // 7. Framed Menu Overlay Geometry (centered inside GRID_Y0..GRID_Y1 = 116..371)
+    // 7. Framed Menu & Victory Overlay Geometry (centered inside GRID_Y0..GRID_Y1)
     // -------------------------------------------------------------------------
     wire show_menu = (r_screen == SCR_MENU);
+    wire show_vic  = (r_screen == SCR_VICTORY);
+
+    wire in_vic_card = show_vic && (pix_x >= 10'd136) && (pix_x < 10'd504) &&
+                       (pix_y >= 10'd198) && (pix_y < 10'd290);
+    wire bd_vic_card = in_vic_card && (
+                       (pix_x < 10'd138) || (pix_x >= 10'd502) ||
+                       (pix_y < 10'd200) || (pix_y >= 10'd288));
+    wire on_vic_hr   = show_vic && (pix_y == 10'd240) && (pix_x >= 10'd156) && (pix_x < 10'd484);
 
     wire in_menu_card = show_menu && (pix_x >= 10'd120) && (pix_x < 10'd520) &&
                         (pix_y >= 10'd132) && (pix_y < 10'd356);
@@ -621,17 +648,21 @@ module vga_renderer #(
     wire in_phase_box = (pix_x >= 10'd280) && (pix_x < 10'd408) && (pix_y >= 10'd6) && (pix_y < 10'd24);
     wire bd_phase_box = in_phase_box && ((pix_x == 10'd280) || (pix_x == 10'd407) || (pix_y == 10'd6) || (pix_y == 10'd23));
 
-    // P1 Fleet HP Bar: 7 blue pips at x = 16..127 (stride 16), y = 64..76
-    wire in_p1_hp_bar = (pix_y >= 10'd64) && (pix_y < 10'd77) &&
-                        (pix_x >= 10'd16) && (pix_x < 10'd128) && (pix_x[3:0] < 4'd12);
+    // P1 Fleet HP Bar: 7 bobbing blue pips at x = 16..127 (stride 16), y = 63..75
     wire [2:0] p1_pip_idx = (pix_x - 10'd16) >> 4; // 0..6
-    wire p1_pip_lit = ({1'b0, p1_pip_idx} < {1'b0, r_p1_hp});
+    wire       p1_pip_lit = ({1'b0, p1_pip_idx} < {1'b0, r_p1_hp});
+    wire [9:0] p1_pip_y0  = (p1_pip_lit && (p1_pip_idx[0] ^ anim_frame[4])) ? 10'd63 : 10'd64;
+    wire in_p1_hp_bar     = (pix_x >= 10'd16) && (pix_x < 10'd128) && (pix_x[3:0] < 4'd12) &&
+                            (pix_y >= p1_pip_y0) && (pix_y < (p1_pip_y0 + 10'd12));
+    wire p1_pip_hi        = in_p1_hp_bar && p1_pip_lit && (pix_y == p1_pip_y0);
 
-    // P2 Fleet HP Bar: 7 red pips at x = 176..287 (stride 16), y = 64..76
-    wire in_p2_hp_bar = (pix_y >= 10'd64) && (pix_y < 10'd77) &&
-                        (pix_x >= 10'd176) && (pix_x < 10'd288) && (pix_x[3:0] < 4'd12);
+    // P2 Fleet HP Bar: 7 bobbing red pips at x = 176..287 (stride 16), y = 63..75
     wire [2:0] p2_pip_idx = (pix_x - 10'd176) >> 4; // 0..6
-    wire p2_pip_lit = ({1'b0, p2_pip_idx} < {1'b0, r_p2_hp});
+    wire       p2_pip_lit = ({1'b0, p2_pip_idx} < {1'b0, r_p2_hp});
+    wire [9:0] p2_pip_y0  = (p2_pip_lit && (p2_pip_idx[0] ^ anim_frame[4])) ? 10'd63 : 10'd64;
+    wire in_p2_hp_bar     = (pix_x >= 10'd176) && (pix_x < 10'd288) && (pix_x[3:0] < 4'd12) &&
+                            (pix_y >= p2_pip_y0) && (pix_y < (p2_pip_y0 + 10'd12));
+    wire p2_pip_hi        = in_p2_hp_bar && p2_pip_lit && (pix_y == p2_pip_y0);
 
     // Info-Bar Live Status Pill (x = 328..539, y = 60..80)
     wire in_rnd_box = (pix_x >= 10'd328) && (pix_x < 10'd540) && (pix_y >= 10'd60) && (pix_y < 10'd80);
@@ -1050,7 +1081,7 @@ module vga_renderer #(
         end
 
         // =====================================================================
-        // Zone C: Column Labels A..N (y = 105..111)
+        // Zone C: Column Labels A..N (y = 105..111) with Active Aim Highlight
         // =====================================================================
         else if ((pix_y >= 10'd105) && (pix_y < 10'd112) && (pix_x >= GRID_X0) && (pix_x < GRID_X1)) begin
             if ((loc_x >= 5'd13) && (loc_x <= 5'd17)) begin
@@ -1058,7 +1089,8 @@ module vga_renderer #(
                 txt_row   = pix_y - 10'd105;
                 txt_col   = loc_x - 5'd13;
                 txt_char  = 7'd65 + {3'd0, tile_col}; // 'A'..'N'
-                txt_color = (tile_col < 4'd7) ? COL_THEME_P1 : COL_THEME_P2;
+                txt_color = (aim_ui_en && (tile_col == r_aim_col)) ? COL_RETICLE :
+                            ((tile_col < 4'd7) ? COL_THEME_P1 : COL_THEME_P2);
             end
         end
 
@@ -1072,10 +1104,92 @@ module vga_renderer #(
             txt_char = 7'd49 + {4'd0, tile_row}; // '1'..'8'
             if (pix_x <= 10'd80) begin
                 txt_col   = pix_x - 10'd76;
-                txt_color = COL_THEME_P1;
+                txt_color = (aim_ui_en && (tile_row == r_aim_row)) ? COL_RETICLE : COL_THEME_P1;
             end else begin
                 txt_col   = pix_x - 10'd558;
-                txt_color = COL_THEME_P2;
+                txt_color = (aim_ui_en && (tile_row == r_aim_row)) ? COL_RETICLE : COL_THEME_P2;
+            end
+        end
+
+        // =====================================================================
+        // Zone V: Framed VICTORY Ribbon Overlay Text (centered on grid)
+        // =====================================================================
+        else if (show_vic && in_vic_card) begin
+            // V1: Big 2x Winner Headline (y = 212..225, x = 200..439)
+            if ((pix_y >= 10'd212) && (pix_y < 10'd226) && (pix_x >= 10'd200) && (pix_x < 10'd440)) begin
+                if ((mt_dx[3:1] >= 3'd1) && (mt_dx[3:1] <= 3'd5)) begin
+                    txt_en  = 1'b1;
+                    txt_row = (pix_y - 10'd212) >> 1;
+                    txt_col = mt_dx[3:1] - 3'd1;
+                    if (r_winner == WIN_DRAW) begin
+                        txt_color = COL_AMBER;
+                        case (mt_ch)
+                            4'd2:  txt_char = "M"; 4'd3:  txt_char = "A"; 4'd4:  txt_char = "T";
+                            4'd5:  txt_char = "C"; 4'd6:  txt_char = "H"; 4'd8:  txt_char = "D";
+                            4'd9:  txt_char = "R"; 4'd10: txt_char = "A"; 4'd11: txt_char = "W";
+                            4'd12: txt_char = "!"; default: txt_char = " ";
+                        endcase
+                    end else begin
+                        txt_color = (r_winner == WIN_P1) ? COL_THEME_P1 : COL_THEME_P2;
+                        case (mt_ch)
+                            4'd0:  txt_char = "C"; 4'd1:  txt_char = "A"; 4'd2:  txt_char = "P";
+                            4'd3:  txt_char = "T"; 4'd4:  txt_char = "A"; 4'd5:  txt_char = "I";
+                            4'd6:  txt_char = "N"; 4'd8:  txt_char = (r_winner == WIN_P1) ? "1" : "2";
+                            4'd10: txt_char = "W"; 4'd11: txt_char = "I"; 4'd12: txt_char = "N";
+                            4'd13: txt_char = "S"; 4'd14: txt_char = "!"; default: txt_char = " ";
+                        endcase
+                    end
+                end
+            end
+            // V2: Final HP Summary Line (1x, y = 250..256)
+            else if ((pix_y >= 10'd250) && (pix_y < 10'd257) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
+                if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
+                    txt_en    = 1'b1;
+                    txt_row   = pix_y - 10'd250;
+                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_color = (m8_c >= 6'd20 && m8_c <= 6'd25) ? COL_THEME_P1 :
+                                ((m8_c >= 6'd28 && m8_c <= 6'd33) ? COL_THEME_P2 : COL_WHITE);
+                    case (m8_c)
+                        6'd10: txt_char = "F"; 6'd11: txt_char = "I"; 6'd12: txt_char = "N";
+                        6'd13: txt_char = "A"; 6'd14: txt_char = "L"; 6'd16: txt_char = "H";
+                        6'd17: txt_char = "P";
+                        6'd20: txt_char = "P"; 6'd21: txt_char = "1"; 6'd22: txt_char = ":";
+                        6'd23: txt_char = dig_char({1'b0, r_p1_hp}); 6'd24: txt_char = "/"; 6'd25: txt_char = "7";
+                        6'd28: txt_char = "P"; 6'd29: txt_char = "2"; 6'd30: txt_char = ":";
+                        6'd31: txt_char = dig_char({1'b0, r_p2_hp}); 6'd32: txt_char = "/"; 6'd33: txt_char = "7";
+                        default: txt_char = " ";
+                    endcase
+                end
+            end
+            // V3: Return-to-Menu Prompt (1x, y = 270..276)
+            else if ((pix_y >= 10'd270) && (pix_y < 10'd277) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
+                if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
+                    txt_en    = 1'b1;
+                    txt_row   = pix_y - 10'd270;
+                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_color = VIEW_MASTER ? COL_CYAN : COL_GRAY;
+                    if (VIEW_MASTER) begin
+                        case (m8_c)
+                            6'd10: txt_char = "P"; 6'd11: txt_char = "R"; 6'd12: txt_char = "E";
+                            6'd13: txt_char = "S"; 6'd14: txt_char = "S"; 6'd16: txt_char = "E";
+                            6'd17: txt_char = "S"; 6'd18: txt_char = "C"; 6'd20: txt_char = "F";
+                            6'd21: txt_char = "O"; 6'd22: txt_char = "R"; 6'd24: txt_char = "M";
+                            6'd25: txt_char = "A"; 6'd26: txt_char = "I"; 6'd27: txt_char = "N";
+                            6'd29: txt_char = "M"; 6'd30: txt_char = "E"; 6'd31: txt_char = "N";
+                            6'd32: txt_char = "U"; default: txt_char = " ";
+                        endcase
+                    end else begin
+                        case (m8_c)
+                            6'd11: txt_char = "W"; 6'd12: txt_char = "A"; 6'd13: txt_char = "I";
+                            6'd14: txt_char = "T"; 6'd16: txt_char = "F"; 6'd17: txt_char = "O";
+                            6'd18: txt_char = "R"; 6'd20: txt_char = "M"; 6'd21: txt_char = "A";
+                            6'd22: txt_char = "S"; 6'd23: txt_char = "T"; 6'd24: txt_char = "E";
+                            6'd25: txt_char = "R"; 6'd27: txt_char = "R"; 6'd28: txt_char = "E";
+                            6'd29: txt_char = "S"; 6'd30: txt_char = "E"; 6'd31: txt_char = "T";
+                            default: txt_char = " ";
+                        endcase
+                    end
+                end
             end
         end
 
@@ -1489,8 +1603,19 @@ module vga_renderer #(
                 txt_en    = 1'b1;
                 txt_row   = pix_y - 10'd431;
                 txt_col   = pix_x[2:0] - 3'd1;
-                txt_color = r_local_ready ? COL_GREEN : COL_GRAY;
-                if (r_local_ready) begin
+                if (r_place_err_flash && !r_local_ready) begin
+                    txt_color = COL_RED;
+                    case (c8)
+                        7'd18: txt_char = "B"; 7'd19: txt_char = "L"; 7'd20: txt_char = "O"; 7'd21: txt_char = "C";
+                        7'd22: txt_char = "K"; 7'd23: txt_char = "E"; 7'd24: txt_char = "D"; 7'd25: txt_char = "!";
+                        7'd27: txt_char = "O"; 7'd28: txt_char = "U"; 7'd29: txt_char = "T"; 7'd31: txt_char = "O";
+                        7'd32: txt_char = "F"; 7'd34: txt_char = "Z"; 7'd35: txt_char = "O"; 7'd36: txt_char = "N";
+                        7'd37: txt_char = "E"; 7'd39: txt_char = "O"; 7'd40: txt_char = "R"; 7'd42: txt_char = "O";
+                        7'd43: txt_char = "V"; 7'd44: txt_char = "E"; 7'd45: txt_char = "R"; 7'd46: txt_char = "L";
+                        7'd47: txt_char = "A"; 7'd48: txt_char = "P"; 7'd49: txt_char = "!"; default: txt_char = " ";
+                    endcase
+                end else if (r_local_ready) begin
+                    txt_color = COL_GREEN;
                     case (c8)
                         7'd21: txt_char = "F"; 7'd22: txt_char = "L"; 7'd23: txt_char = "E"; 7'd24: txt_char = "E";
                         7'd25: txt_char = "T"; 7'd27: txt_char = "L"; 7'd28: txt_char = "O"; 7'd29: txt_char = "C";
@@ -1503,6 +1628,7 @@ module vga_renderer #(
                         7'd58: txt_char = "."; default: txt_char = " ";
                     endcase
                 end else begin
+                    txt_color = COL_GRAY;
                     case (c8)
                         7'd18: txt_char = "W"; 7'd19: txt_char = "A"; 7'd20: txt_char = "S"; 7'd21: txt_char = "D";
                         7'd22: txt_char = "/"; 7'd23: txt_char = "B"; 7'd24: txt_char = "T"; 7'd25: txt_char = "N";
@@ -1705,19 +1831,26 @@ module vga_renderer #(
                 rgb_comb = r_easter_egg ? COL_AMBER : COL_BORDER_UI;
             end else if (in_rnd_box) begin
                 rgb_comb = COL_PANEL_IN;
+            end else if (p1_pip_hi) begin
+                rgb_comb = COL_P1_HI;
             end else if (in_p1_hp_bar) begin
                 rgb_comb = p1_pip_lit ? COL_THEME_P1 : 12'h123;
+            end else if (p2_pip_hi) begin
+                rgb_comb = COL_P2_HI;
             end else if (in_p2_hp_bar) begin
                 rgb_comb = p2_pip_lit ? COL_THEME_P2 : 12'h311;
             end
         end else if (pix_y < GRID_Y0) begin
-            // Column label header strip (A..N, y = 100..115)
+            // Column label header strip (A..N, y = 100..115) + Active Aim Highlight
             rgb_comb = COL_BG_MARGIN;
+            if (in_aim_col_hdr) begin
+                rgb_comb = (pix_y == 10'd114) ? COL_RETICLE : 12'h135;
+            end
         end else if (pix_y >= GRID_Y1) begin
             // Bottom Bar (y = 372..479)
             rgb_comb = COL_BG_HUD;
             if (pix_y <= 10'd373) begin
-                rgb_comb = COL_THEME;
+                rgb_comb = r_hit_flash ? COL_RED : COL_THEME;
             end else if (bd_card0) begin
                 rgb_comb = skill_color(r_slot0);
             end else if (in_card0) begin
@@ -1735,9 +1868,9 @@ module vga_renderer #(
             end else if (in_chg_box) begin
                 rgb_comb = COL_CARD_EMPTY;
             end else if (bd_sp_b0) begin
-                rgb_comb = COL_THEME;
+                rgb_comb = r_place_err_flash ? COL_RED : COL_THEME;
             end else if (in_sp_b0) begin
-                rgb_comb = COL_CARD_BG;
+                rgb_comb = r_place_err_flash ? COL_RED_BG : COL_CARD_BG;
             end else if (bd_sp_b1) begin
                 rgb_comb = COL_BORDER_UI;
             end else if (in_sp_b1) begin
@@ -1758,7 +1891,7 @@ module vga_renderer #(
                 rgb_comb = COL_PANEL_IN;
             end
         end else if (in_grid) begin
-            // 14x8 Battlefield Grid (or Framed Menu Overlay when SCR_MENU)
+            // 14x8 Battlefield Grid (or Framed Menu / Victory Overlay)
             rgb_comb = ((tile_col[0] ^ tile_row[0]) ? COL_WATER_A : COL_WATER_B);
             if (on_water_glint) begin
                 rgb_comb = COL_WATER_GLNT;
@@ -1768,9 +1901,11 @@ module vga_renderer #(
                 rgb_comb = COL_GRID;
             end
             if (on_p1_frame) begin
-                rgb_comb = COL_THEME_P1;
+                rgb_comb = p1_rdy_thick ? COL_GREEN :
+                           ((r_screen == SCR_BATTLE && r_hit_flash) ? COL_AMBER : COL_THEME_P1);
             end else if (on_p2_frame) begin
-                rgb_comb = COL_THEME_P2;
+                rgb_comb = p2_rdy_thick ? COL_GREEN :
+                           ((r_screen == SCR_BATTLE && r_hit_flash) ? COL_AMBER : COL_THEME_P2);
             end
 
             if (show_menu && in_menu_card) begin
@@ -1788,7 +1923,7 @@ module vga_renderer #(
                 end else if (in_m_btn_u) begin
                     rgb_comb = !r_round_lim_en ? COL_BTN_SEL_BG : COL_PANEL_IN;
                 end else if (bd_m_btn_go) begin
-                    rgb_comb = both_links_ok ? COL_GREEN : COL_RED;
+                    rgb_comb = both_links_ok ? (anim_frame[4] ? COL_WHITE : COL_GREEN) : COL_RED;
                 end else if (in_m_btn_go) begin
                     rgb_comb = both_links_ok ? COL_GREEN_BG : COL_RED_BG;
                 end else if (bd_s_mode_box) begin
@@ -1796,12 +1931,23 @@ module vga_renderer #(
                 end else if (in_s_mode_box) begin
                     rgb_comb = COL_PANEL_IN;
                 end
+            end else if (show_vic && in_vic_card) begin
+                rgb_comb = COL_PANEL_BG;
+                if (bd_vic_card) begin
+                    rgb_comb = anim_frame[4] ? COL_WHITE :
+                               ((r_winner == WIN_P1) ? COL_THEME_P1 :
+                               ((r_winner == WIN_P2) ? COL_THEME_P2 : COL_AMBER));
+                end else if (on_vic_hr) begin
+                    rgb_comb = COL_BORDER_UI;
+                end
             end else begin
                 if (tile_has_ship) begin
                     if (ship_sel_bd) begin
-                        rgb_comb = anim_frame[4] ? COL_WHITE : COL_RETICLE;
+                        rgb_comb = r_place_err_flash ? COL_RED : (anim_frame[4] ? COL_WHITE : COL_RETICLE);
                     end else if (ship_box) begin
-                        if (!tile_ship_alive) begin
+                        if (tile_ship_selected && r_place_err_flash) begin
+                            rgb_comb = ship_bevel_hi ? COL_AMBER : (ship_bevel_dark ? COL_SHIP_DARK : COL_RED);
+                        end else if (!tile_ship_alive) begin
                             rgb_comb = (ship_bevel_dark || ship_seam) ? COL_SHIP_DARK : COL_SHIP_SUNK;
                         end else if (tile_ship_seg_dmg) begin
                             rgb_comb = ship_bevel_hi ? COL_SHIP_DMG_H :
@@ -1850,8 +1996,11 @@ module vga_renderer #(
                 end
             end
         end else begin
-            // Left/Right side margins
+            // Left/Right side margins + Active Aim Row Highlight + Freeze Strips
             rgb_comb = COL_BG_MARGIN;
+            if (in_aim_row_hdr) begin
+                rgb_comb = ((pix_x == 10'd86) || (pix_x == 10'd552)) ? COL_RETICLE : 12'h135;
+            end
             if (on_frz_p1_strip || on_frz_p2_strip) begin
                 rgb_comb = COL_FREEZE;
             end

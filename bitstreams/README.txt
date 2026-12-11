@@ -52,6 +52,10 @@ Verify LEDs after programming all 3 boards:
   - All boards : LD2 ON (MMCM clock locked), LD8..15 OFF (0 link errors)
   - Master     : LD0 & LD1 ON (both P1 and P2 links OK)
   - Slaves     : LD0 ON (link OK); LD1=0 on P1, LD1=1 on P2
+  - RGB LD16   : Turn / Ready / Impact flash (Green = Ready or Your Turn,
+                 Amber = Placing or Waiting, Red flash = Hit or Blocked move)
+  - RGB LD17   : Link / Freeze / Skill status (Blinking Red = Link fault,
+                 Cyan = Frozen, Purple = Skill card ready or active event)
 
 Start Gameplay:
   - Master presses M / Left / Right / BTNL / BTNR to pick Timed (15R) or Unlimited.
