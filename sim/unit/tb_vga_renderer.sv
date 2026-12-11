@@ -160,8 +160,12 @@ module tb_vga_renderer;
     logic [11:0] m_fb [0:479][0:639];
     logic [11:0] s_fb [0:479][0:639];
 
-    function automatic logic [11:0] tile_px(input logic [11:0] fb [0:479][0:639], input int col, input int row, input int lx, input int ly);
-        return fb[116 + row*32 + ly][96 + col*32 + lx];
+    function automatic logic [11:0] m_tile_px(input int col, input int row, input int lx, input int ly);
+        return m_fb[116 + row*32 + ly][96 + col*32 + lx];
+    endfunction
+
+    function automatic logic [11:0] s_tile_px(input int col, input int row, input int lx, input int ly);
+        return s_fb[116 + row*32 + ly][96 + col*32 + lx];
     endfunction
 
     initial begin
@@ -231,62 +235,78 @@ module tb_vga_renderer;
             $error("100px Info Bar border mismatch at y=99: m=%03h s=%03h", m_fb[99][200], s_fb[99][200]);
             err_cnt++;
         end
+        // 0b. Info Bar Bitmap ROM Sprites:
+        //     - Group O Naval Anchor crest shank at (x=369, y=33) -> gold #FB3 on both Master & Slave
+        //     - P1 Blue Warship hull at (x=152, y=72) -> #27D on both Master & Slave
+        //     - P2 Red Warship hull at (x=308, y=72) -> #C23 on both Master & Slave
+        if (m_fb[33][369] !== 12'hFB3 || s_fb[33][369] !== 12'hFB3) begin
+            $error("Info Bar Anchor sprite mismatch at (369,33): m=%03h s=%03h", m_fb[33][369], s_fb[33][369]);
+            err_cnt++;
+        end
+        if (m_fb[72][152] !== 12'h27D || s_fb[72][152] !== 12'h27D) begin
+            $error("Info Bar P1 Warship sprite mismatch at (152,72): m=%03h s=%03h", m_fb[72][152], s_fb[72][152]);
+            err_cnt++;
+        end
+        if (m_fb[72][308] !== 12'hC23 || s_fb[72][308] !== 12'hC23) begin
+            $error("Info Bar P2 Warship sprite mismatch at (308,72): m=%03h s=%03h", m_fb[72][308], s_fb[72][308]);
+            err_cnt++;
+        end
         // 1. G|H center divider at x=320, y=160 -> bright white #FFF
         if (m_fb[160][320] !== 12'hFFF || s_fb[160][320] !== 12'hFFF) begin
             $error("G|H divider color mismatch: m=%03h s=%03h", m_fb[160][320], s_fb[160][320]);
             err_cnt++;
         end
         // 2. P1 intact BB at (1,1), interior pixel (10,10) -> #27D (Blue P1 hull) on both Master & Slave
-        if (tile_px(m_fb, 1, 1, 10, 10) !== 12'h27D || tile_px(s_fb, 1, 1, 10, 10) !== 12'h27D) begin
-            $error("P1 intact BB color mismatch: m=%03h s=%03h", tile_px(m_fb, 1, 1, 10, 10), tile_px(s_fb, 1, 1, 10, 10));
+        if (m_tile_px(1, 1, 10, 10) !== 12'h27D || s_tile_px(1, 1, 10, 10) !== 12'h27D) begin
+            $error("P1 intact BB color mismatch: m=%03h s=%03h", m_tile_px(1, 1, 10, 10), s_tile_px(1, 1, 10, 10));
             err_cnt++;
         end
         // 3. P1 damaged CR seg0 at (1,3), pixel (6,10) (away from hit X cross) -> #F52
-        if (tile_px(m_fb, 1, 3, 6, 10) !== 12'hF52 || tile_px(s_fb, 1, 3, 6, 10) !== 12'hF52) begin
-            $error("P1 damaged CR color mismatch: m=%03h s=%03h", tile_px(m_fb, 1, 3, 6, 10), tile_px(s_fb, 1, 3, 6, 10));
+        if (m_tile_px(1, 3, 6, 10) !== 12'hF52 || s_tile_px(1, 3, 6, 10) !== 12'hF52) begin
+            $error("P1 damaged CR color mismatch: m=%03h s=%03h", m_tile_px(1, 3, 6, 10), s_tile_px(1, 3, 6, 10));
             err_cnt++;
         end
         // 4. P1 sunk PB at (4,5), pixel (6,10) -> #811
-        if (tile_px(m_fb, 4, 5, 6, 10) !== 12'h811 || tile_px(s_fb, 4, 5, 6, 10) !== 12'h811) begin
-            $error("P1 sunk PB color mismatch: m=%03h s=%03h", tile_px(m_fb, 4, 5, 6, 10), tile_px(s_fb, 4, 5, 6, 10));
+        if (m_tile_px(4, 5, 6, 10) !== 12'h811 || s_tile_px(4, 5, 6, 10) !== 12'h811) begin
+            $error("P1 sunk PB color mismatch: m=%03h s=%03h", m_tile_px(4, 5, 6, 10), s_tile_px(4, 5, 6, 10));
             err_cnt++;
         end
         // 5. FOG-OF-WAR CHECK: P2 alive BB at (8,1) MUST show #C23 (Red P2 hull) on Master, but WATER (#124/#125) on Slave P1!
-        if (tile_px(m_fb, 8, 1, 10, 10) !== 12'hC23) begin
-            $error("Master missing P2 alive BB at (8,1): %03h", tile_px(m_fb, 8, 1, 10, 10));
+        if (m_tile_px(8, 1, 10, 10) !== 12'hC23) begin
+            $error("Master missing P2 alive BB at (8,1): %03h", m_tile_px(8, 1, 10, 10));
             err_cnt++;
         end
-        if (tile_px(s_fb, 8, 1, 10, 10) !== 12'h124 && tile_px(s_fb, 8, 1, 10, 10) !== 12'h125) begin
-            $error("FOG-OF-WAR VIOLATION in Slave VGA: P2 alive BB leaked at (8,1): %03h!", tile_px(s_fb, 8, 1, 10, 10));
+        if (s_tile_px(8, 1, 10, 10) !== 12'h124 && s_tile_px(8, 1, 10, 10) !== 12'h125) begin
+            $error("FOG-OF-WAR VIOLATION in Slave VGA: P2 alive BB leaked at (8,1): %03h!", s_tile_px(8, 1, 10, 10));
             err_cnt++;
         end
         // 6. P2 revealed sunk PB at (9,6) MUST show #811 on BOTH Master & Slave!
-        if (tile_px(m_fb, 9, 6, 6, 10) !== 12'h811 || tile_px(s_fb, 9, 6, 6, 10) !== 12'h811) begin
-            $error("Revealed sunk P2 PB mismatch: m=%03h s=%03h", tile_px(m_fb, 9, 6, 6, 10), tile_px(s_fb, 9, 6, 6, 10));
+        if (m_tile_px(9, 6, 6, 10) !== 12'h811 || s_tile_px(9, 6, 6, 10) !== 12'h811) begin
+            $error("Revealed sunk P2 PB mismatch: m=%03h s=%03h", m_tile_px(9, 6, 6, 10), s_tile_px(9, 6, 6, 10));
             err_cnt++;
         end
         // 7. Miss dot at (12,4) center (16,16) -> #8EF; Hit cross at (11,3) center (16,16) -> #F22
-        if (tile_px(s_fb, 12, 4, 16, 16) !== 12'h8EF) begin
-            $error("Miss marker color mismatch: %03h", tile_px(s_fb, 12, 4, 16, 16));
+        if (s_tile_px(12, 4, 16, 16) !== 12'h8EF) begin
+            $error("Miss marker color mismatch: %03h", s_tile_px(12, 4, 16, 16));
             err_cnt++;
         end
-        if (tile_px(s_fb, 11, 3, 16, 16) !== 12'hF22) begin
-            $error("Hit marker color mismatch: %03h", tile_px(s_fb, 11, 3, 16, 16));
+        if (s_tile_px(11, 3, 16, 16) !== 12'hF22) begin
+            $error("Hit marker color mismatch: %03h", s_tile_px(11, 3, 16, 16));
             err_cnt++;
         end
         // 8. Aiming reticle at (10,3) border (1,1) -> #FF0 on Slave, NOT on Master
-        if (tile_px(s_fb, 10, 3, 1, 1) !== 12'hFF0 || tile_px(m_fb, 10, 3, 1, 1) === 12'hFF0) begin
-            $error("Aim reticle check failed: s=%03h m=%03h", tile_px(s_fb, 10, 3, 1, 1), tile_px(m_fb, 10, 3, 1, 1));
+        if (s_tile_px(10, 3, 1, 1) !== 12'hFF0 || m_tile_px(10, 3, 1, 1) === 12'hFF0) begin
+            $error("Aim reticle check failed: s=%03h m=%03h", s_tile_px(10, 3, 1, 1), m_tile_px(10, 3, 1, 1));
             err_cnt++;
         end
         // 9. Sonar 2x2 border: P1 DETECTED at (8,1) top-left (1,1) -> #4F4 or #FB0 on both;
         //    P2 CLEAR at (4,1) top-left (1,1) -> #4DF on Master, NOT on Slave P1!
-        if ((tile_px(s_fb, 8, 1, 1, 1) !== 12'h4F4) && (tile_px(s_fb, 8, 1, 1, 1) !== 12'hFB0)) begin
-            $error("P1 Sonar DETECTED border mismatch: %03h", tile_px(s_fb, 8, 1, 1, 1));
+        if ((s_tile_px(8, 1, 1, 1) !== 12'h4F4) && (s_tile_px(8, 1, 1, 1) !== 12'hFB0)) begin
+            $error("P1 Sonar DETECTED border mismatch: %03h", s_tile_px(8, 1, 1, 1));
             err_cnt++;
         end
-        if (tile_px(m_fb, 4, 1, 1, 1) !== 12'h4DF || tile_px(s_fb, 4, 1, 1, 1) === 12'h4DF) begin
-            $error("P2 Sonar CLEAR privacy check failed: m=%03h s=%03h", tile_px(m_fb, 4, 1, 1, 1), tile_px(s_fb, 4, 1, 1, 1));
+        if (m_tile_px(4, 1, 1, 1) !== 12'h4DF || s_tile_px(4, 1, 1, 1) === 12'h4DF) begin
+            $error("P2 Sonar CLEAR privacy check failed: m=%03h s=%03h", m_tile_px(4, 1, 1, 1), s_tile_px(4, 1, 1, 1));
             err_cnt++;
         end
 

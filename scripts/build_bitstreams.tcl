@@ -73,6 +73,9 @@ set common_io [list \
     "$root/rtl/io/seven_seg_mux.v" \
     "$root/rtl/io/vga_timing.v" \
     "$root/rtl/io/font_5x7.v" \
+    "$root/rtl/io/sprite_rom.v" \
+    "$root/rtl/io/vga_info_bar.v" \
+    "$root/rtl/io/vga_hud_text.v" \
     "$root/rtl/io/vga_renderer.v" \
 ]
 
@@ -101,6 +104,14 @@ set slave_rtl [concat $common_comms $common_io [list \
 build_board "master"   "top_board_master" "$root/constraints/nexys4ddr_master.xdc"   $master_rtl {}           "$out_dir/GroupO_board3_master.bit"
 build_board "slave_p1" "top_board_slave"  "$root/constraints/nexys4ddr_slave_p1.xdc" $slave_rtl  {IS_P2=1'b0} "$out_dir/GroupO_board1_player1.bit"
 build_board "slave_p2" "top_board_slave"  "$root/constraints/nexys4ddr_slave_p2.xdc" $slave_rtl  {IS_P2=1'b1} "$out_dir/GroupO_board2_player2.bit"
+
+# Remove legacy Dec 8 bitstream names if present so only the current GroupO_board*.bit files remain
+foreach legacy {master.bit slave_p1.bit slave_p2.bit} {
+    if {[file exists "$out_dir/$legacy"]} {
+        file delete -force "$out_dir/$legacy"
+        puts "REMOVED_LEGACY_BITSTREAM: $out_dir/$legacy"
+    }
+}
 
 puts "ALL_3_BITSTREAMS_BUILT"
 exit

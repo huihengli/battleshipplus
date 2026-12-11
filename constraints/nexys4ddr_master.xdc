@@ -110,6 +110,11 @@ set_property -dict { PACKAGE_PIN N16   IOSTANDARD LVCMOS33 } [get_ports { led17_
 set_property -dict { PACKAGE_PIN R11   IOSTANDARD LVCMOS33 } [get_ports { led17_g }];
 set_property -dict { PACKAGE_PIN G14   IOSTANDARD LVCMOS33 } [get_ports { led17_b }];
 
+## Asynchronous I/O timing exceptions (all async inputs are 2-FF synchronized in RTL;
+## internal clk_100 and clk_25 domains remain fully constrained via MMCME2_BASE)
+set_false_path -from [get_ports { rst_n sw[*] btn_u btn_d btn_l btn_r btn_c ps2_clk ps2_data acl_miso p1_uart_rx p2_uart_rx }];
+set_false_path -to   [get_ports { led[*] led16_r led16_g led16_b led17_r led17_g led17_b seg[*] dp an[*] aud_pwm aud_sd acl_mosi acl_sclk acl_csn p1_uart_tx p2_uart_tx vga_r[*] vga_g[*] vga_b[*] vga_hs vga_vs }];
+
 ## Configuration options
 set_property CFGBVS VCCO [current_design];
 set_property CONFIG_VOLTAGE 3.3 [current_design];

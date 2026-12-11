@@ -19,6 +19,9 @@ module master_core #(
     input  wire         key_slot1,
     input  wire         key_esc,
 
+    // Optional external hardware entropy (e.g. SPI accelerometer X^Y^Z; tie 8'd0 in sim)
+    input  wire [7:0]   entropy_ext,
+
     // Layer-2 link_ctrl port 1 (P1)
     output wire         link_p1_tx_req,
     output wire [7:0]   link_p1_tx_op,
@@ -90,7 +93,7 @@ module master_core #(
         .rst_n             (rst_n),
         .enable            (1'b1),
         .mix_en            (prng_mix_en),
-        .mix_data          (entropy_cnt),
+        .mix_data          (entropy_cnt ^ entropy_ext),
         .rand_val          (rand_val_unused),
         .rand_card         (rand_card),
         .rand_coin         (rand_coin),

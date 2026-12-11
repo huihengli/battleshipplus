@@ -134,8 +134,10 @@ module tb_uart_loopback;
     endtask
 
     initial begin
-        logic [7:0] vec [0:5] = '{8'hA5, 8'h00, 8'hFF, 8'h5A, 8'h01, 8'h80};
+        logic [7:0] vec [0:5];
         int i;
+        vec[0] = 8'hA5; vec[1] = 8'h00; vec[2] = 8'hFF;
+        vec[3] = 8'h5A; vec[4] = 8'h01; vec[5] = 8'h80;
 
         rst_n = 1'b0;
         tx_start = 1'b0;

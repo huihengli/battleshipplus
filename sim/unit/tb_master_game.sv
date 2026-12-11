@@ -56,6 +56,7 @@ module tb_master_game;
         .key_slot0        (key_slot0),
         .key_slot1        (key_slot1),
         .key_esc          (key_esc),
+        .entropy_ext      (8'h00),
         .link_p1_tx_req   (link_p1_tx_req),
         .link_p1_tx_op    (link_p1_tx_op),
         .link_p1_tx_pay   (link_p1_tx_pay),

@@ -40,7 +40,7 @@ Freeze all cross-module constants, packet payload bitfields, and peripheral inte
 3. **`rtl/game/common/lfsr_prng.v`**  
    - 16-bit hardware LFSR PRNG with dynamic key-timing seed mixing (used on Master for skill card draws and Shove/Freeze/Recovery/Sonar randomness).
 4. **Board Constraint Files (`constraints/`)**  
-   - Populate [nexys4ddr_master.xdc](../constraints/nexys4ddr_master.xdc), [nexys4ddr_slave_p1.xdc](../constraints/nexys4ddr_slave_p1.xdc), and [nexys4ddr_slave_p2.xdc](../constraints/nexys4ddr_slave_p2.xdc) with 100 MHz clock, reset, Pmod JA/JC UART, PS/2 (`F4`/`B2`), 12-bit VGA (RGB444 + HSYNC/VSYNC), and debug LEDs.
+   - Populate [nexys4ddr_master.xdc](../constraints/nexys4ddr_master.xdc), [nexys4ddr_slave_p1.xdc](../constraints/nexys4ddr_slave_p1.xdc), and [nexys4ddr_slave_p2.xdc](../constraints/nexys4ddr_slave_p2.xdc) with 100 MHz clock, reset, Pmod JA/JD UART, PS/2 (`F4`/`B2`), 12-bit VGA (RGB444 + HSYNC/VSYNC), and debug LEDs.
 
 ### Verification Scope
 - **`sim/unit/tb_ship_geom.sv`:** Exhaustively sweeps 3 ship types × 4 orientations × corners/edges/overlaps; checks bounds, overlap detection, and `hit_k` index mapping.

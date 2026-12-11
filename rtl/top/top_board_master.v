@@ -294,7 +294,7 @@ module top_board_master #(
         .btn_level (btn_lvl_unused)
     );
 
-    wire signed [7:0] acl_x, acl_y, acl_z_unused;
+    wire signed [7:0] acl_x, acl_y, acl_z;
     wire              acl_valid_unused;
     wire              tilt_up_unused, tilt_dn_unused, tilt_lt, tilt_rt, shake_pulse;
 
@@ -308,7 +308,7 @@ module top_board_master #(
         .acl_csn      (acl_csn),
         .acl_x        (acl_x),
         .acl_y        (acl_y),
-        .acl_z        (acl_z_unused),
+        .acl_z        (acl_z),
         .sample_valid (acl_valid_unused),
         .tilt_up      (tilt_up_unused),
         .tilt_dn      (tilt_dn_unused),
@@ -355,6 +355,7 @@ module top_board_master #(
         .key_slot0        (m_key_slot0),
         .key_slot1        (m_key_slot1),
         .key_esc          (m_key_esc),
+        .entropy_ext      (acl_x ^ acl_y ^ acl_z),
         .link_p1_tx_req   (p1_pkt_tx_req),
         .link_p1_tx_op    (p1_pkt_tx_op),
         .link_p1_tx_pay   (p1_pkt_tx_pay),
@@ -402,7 +403,7 @@ module top_board_master #(
     // -------------------------------------------------------------------------
     // 5. PWM Audio SFX & 8-Digit 7-Segment Telemetry Display
     // -------------------------------------------------------------------------
-    reg [1:0] prev_screen, prev_turn;
+    reg [1:0] prev_screen;
     reg [2:0] prev_p1_hp, prev_p2_hp;
     reg [5:0] prev_alive;
     reg [3:0] prev_sk_seq;
@@ -410,14 +411,12 @@ module top_board_master #(
     always @(posedge clk_100) begin
         if (!rst_100_n) begin
             prev_screen <= SCR_MENU;
-            prev_turn   <= TURN_NONE;
             prev_p1_hp  <= FLEET_MAX_HP;
             prev_p2_hp  <= FLEET_MAX_HP;
             prev_alive  <= 6'b111_111;
             prev_sk_seq <= 4'd0;
         end else begin
             prev_screen <= screen;
-            prev_turn   <= turn;
             prev_p1_hp  <= p1_hp;
             prev_p2_hp  <= p2_hp;
             prev_alive  <= ships_alive;
@@ -428,7 +427,8 @@ module top_board_master #(
     wire sfx_win   = (screen == SCR_VICTORY) && (prev_screen != SCR_VICTORY);
     wire sfx_sunk  = (screen == SCR_BATTLE)  && ((prev_alive & ~ships_alive) != 6'd0);
     wire sfx_hit   = (screen == SCR_BATTLE)  && ((p1_hp < prev_p1_hp) || (p2_hp < prev_p2_hp));
-    wire sfx_miss  = (screen == SCR_BATTLE)  && (prev_screen == SCR_BATTLE) && (turn != prev_turn) && !sfx_hit;
+    // Trigger miss SFX from authoritative SHOT_RES broadcast so misses while Frozen still play
+    wire sfx_miss  = p1_pkt_tx_req && (p1_pkt_tx_op == OP_SHOT_RES) && (`SHOT_RESULT(p1_pkt_tx_pay) == SHOT_MISS);
     wire sfx_skill = (last_skill_seq != prev_sk_seq);
     wire sfx_jam   = (screen == SCR_MENU) && m_key_start && !(link_ok_p1 && link_ok_p2);
     wire sfx_click = (m_key_start && !sfx_jam) | m_key_mode | m_key_esc;

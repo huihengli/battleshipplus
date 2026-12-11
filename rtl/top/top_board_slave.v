@@ -354,21 +354,19 @@ module top_board_slave #(
     // -------------------------------------------------------------------------
     // 5. PWM Audio SFX & 8-Digit 7-Segment Telemetry Display
     // -------------------------------------------------------------------------
-    reg [1:0] prev_screen, prev_turn;
+    reg [1:0] prev_screen;
     reg [2:0] prev_p1_hp, prev_p2_hp;
     reg [2:0] prev_own_alive, prev_en_rev;
 
     always @(posedge clk_100) begin
         if (!rst_100_n) begin
             prev_screen    <= SCR_MENU;
-            prev_turn      <= TURN_NONE;
             prev_p1_hp     <= FLEET_MAX_HP;
             prev_p2_hp     <= FLEET_MAX_HP;
             prev_own_alive <= 3'b111;
             prev_en_rev    <= 3'b000;
         end else begin
             prev_screen    <= screen;
-            prev_turn      <= turn;
             prev_p1_hp     <= p1_hp;
             prev_p2_hp     <= p2_hp;
             prev_own_alive <= own_ships_alive;
@@ -381,7 +379,8 @@ module top_board_slave #(
                      (((prev_own_alive & ~own_ships_alive) != 3'd0) ||
                       ((~prev_en_rev & enemy_ships_revealed) != 3'd0));
     wire sfx_hit   = (screen == SCR_BATTLE)  && ((p1_hp < prev_p1_hp) || (p2_hp < prev_p2_hp));
-    wire sfx_miss  = (screen == SCR_BATTLE)  && (prev_screen == SCR_BATTLE) && (turn != prev_turn) && !sfx_hit;
+    // Trigger miss SFX directly from deduplicated SHOT_RES packet so misses while Frozen still play
+    wire sfx_miss  = pkt_rx_valid && (pkt_rx_op == OP_SHOT_RES) && (`SHOT_RESULT(pkt_rx_pay) == SHOT_MISS);
     wire sfx_click = in_up | in_dn | in_lt | in_rt | in_rot | in_ok | key_sel1 | key_sel2 | key_sel3 | key_tab;
 
     // 0.35 s blocked-placement flash & 0.25 s impact flash timers for VGA & RGB LD16

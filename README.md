@@ -117,7 +117,7 @@ If an inter-board UART cable is unplugged for `> 500 ms`, `link_ok` drops to `0`
 - `rtl/game/common/` — Shared definitions (`game_defs.vh`), `ship_geom`, `ship_overlap`, `lfsr_prng`
 - `rtl/game/master/` — `master_bridge`, `master_state`, `master_skills`, `master_game_fsm`, `master_core`
 - `rtl/game/slave/` — `slave_bridge`, `slave_view`, `slave_game_fsm`, `slave_core`
-- `rtl/io/` — `clk_gen_vga` (MMCM 100/25 MHz), `ps2_rx`, `ps2_key_decoder`, `vga_timing`, `font_5x7`, `vga_renderer`
+- `rtl/io/` — `clk_gen_vga` (MMCM 100/25 MHz), `ps2_rx`, `ps2_key_decoder`, `btn_debounce`, `adxl362_spi` (SPI Mode-0 accelerometer), `audio_sfx` (PWM audio), `rgb_status_leds`, `seven_seg_mux`, `vga_timing`, `font_5x7`, `sprite_rom`, `vga_info_bar`, `vga_hud_text`, `vga_renderer`
 - `rtl/top/` — `top_board_master.v`, `top_board_slave.v`, `top_io_bench.v` (single-board PS/2+VGA bench), `top_loopback_test.v`
 - `sim/unit/` — `tb_uart_tx`, `tb_uart_rx`, `tb_uart_loopback`, `tb_ship_geom`, `tb_lfsr_prng`, `tb_master_game`, `tb_ps2_decoder`, `tb_vga_timing`, `tb_vga_renderer`
 - `sim/link/` — `tb_interboard_link`, `tb_game_3board` (full 3-board UART + drifted clocks + skills + cable disconnect), `tb_top_3board` (pin-to-pin MMCM + PS/2 + UART + VGA top integration)

@@ -24,6 +24,9 @@ foreach f [list \
     "$root/rtl/io/seven_seg_mux.v" \
     "$root/rtl/io/vga_timing.v" \
     "$root/rtl/io/font_5x7.v" \
+    "$root/rtl/io/sprite_rom.v" \
+    "$root/rtl/io/vga_info_bar.v" \
+    "$root/rtl/io/vga_hud_text.v" \
     "$root/rtl/io/vga_renderer.v" \
     "$root/rtl/top/top_io_bench.v" \
 ] {

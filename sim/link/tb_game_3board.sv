@@ -137,6 +137,7 @@ module tb_game_3board;
         .key_slot0        (m_key_slot0),
         .key_slot1        (m_key_slot1),
         .key_esc          (m_key_esc),
+        .entropy_ext      (8'h00),
         .link_p1_tx_req   (m_p1_tx_req),
         .link_p1_tx_op    (m_p1_tx_op),
         .link_p1_tx_pay   (m_p1_tx_pay),

@@ -54,10 +54,11 @@ module tb_uart_tx;
             @(negedge uart_tx);
 
             if (check_start_width) begin
-                // only valid when bit 0 is 1 
+                // only valid when bit 0 is 1; #1 samples post-NBA deterministically across simulators
                 start_clks = 0;
                 while (uart_tx == 1'b0) begin
                     @(posedge clk);
+                    #1;
                     start_clks++;
                 end
                 if (start_clks != BIT_CLKS) begin
