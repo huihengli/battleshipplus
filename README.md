@@ -1,6 +1,8 @@
-# BattleshipPlus (3-Board FPGA Naval Battle)
+# BattleshipPlus — Group O (3-Board FPGA Naval Battle, ES2E3)
 
-BattleshipPlus is a 3-board FPGA tabletop naval battle game targeting **3 × Digilent Nexys 4 DDR** (Artix-7 `xc7a100tcsg324-1`, 100 MHz system clock) using a **Master-Authority / Private-View Slave** star topology with Pmod UART inter-board links, PS/2 USB-HID keyboards, and 640×480 @ 60 Hz 12-bit VGA displays.
+**Group O:** Kuku Dompreh (`5707231`), Antoine Agu (`5588504`), Huiheng Li (`5697826`)
+
+BattleshipPlus is a 3-player, 3-board FPGA tabletop naval battle game targeting **3 × Digilent Nexys 4 DDR** (Artix-7 `xc7a100tcsg324-1`, 100 MHz system clock) using a **Master-Authority / Private-View Slave** star topology with **`JA ↔ JD` Interboard Adapter** UART links, USB-HID PS/2 keyboards, on-board pushbuttons, **SPI ADXL362 3-axis accelerometer** tilt/shake controls, **PWM mono audio SFX**, **8-digit 7-segment telemetry**, and 640×480 @ 60 Hz 12-bit VGA displays with an animated **100 px Group O Info Bar**.
 
 ```text
 +-----------------------+       UART (Link 1)       +-----------------------+       UART (Link 2)       +-----------------------+
@@ -36,14 +38,21 @@ Pre-built, timing-closed bitstreams are archived in `bitstreams/`:
 
 | Board | Role | Bitstream | Top Module & Parameter | Constraint File |
 | :--- | :--- | :--- | :--- | :--- |
-| **Board 3** | Master / Host | `bitstreams/master.bit` | `top_board_master` | `constraints/nexys4ddr_master.xdc` |
-| **Board 1** | Slave P1 (`A–G`) | `bitstreams/slave_p1.bit` | `top_board_slave` (`IS_P2=0`) | `constraints/nexys4ddr_slave_p1.xdc` |
-| **Board 2** | Slave P2 (`H–N`) | `bitstreams/slave_p2.bit` | `top_board_slave` (`IS_P2=1`) | `constraints/nexys4ddr_slave_p2.xdc` |
+| **Board 3** | Master / Host (Center) | `bitstreams/GroupO_board3_master.bit` | `top_board_master` | `constraints/nexys4ddr_master.xdc` |
+| **Board 1** | Slave P1 (`A–G`, Left) | `bitstreams/GroupO_board1_player1.bit` | `top_board_slave` (`IS_P2=0`) | `constraints/nexys4ddr_slave_p1.xdc` |
+| **Board 2** | Slave P2 (`H–N`, Right) | `bitstreams/GroupO_board2_player2.bit` | `top_board_slave` (`IS_P2=1`) | `constraints/nexys4ddr_slave_p2.xdc` |
 
 ### Flash via Vivado Hardware Manager
 1. Open Vivado Hardware Manager and connect each Nexys 4 DDR board over USB-JTAG.
-2. Program Board 3 with `bitstreams/master.bit`, Board 1 with `bitstreams/slave_p1.bit`, and Board 2 with `bitstreams/slave_p2.bit`.
+2. Program Board 3 with `bitstreams/GroupO_board3_master.bit`, Board 1 with `bitstreams/GroupO_board1_player1.bit`, and Board 2 with `bitstreams/GroupO_board2_player2.bit`.
 3. Verify `led[2]` (MMCM locked) and link LEDs (`led[1:0] == 2'b11` on Master, `led[0] == 1` on both Slaves) illuminate solidly within `< 0.5 s`.
+
+### Switches, Buttons, SPI Accelerometer, PWM Audio & 7-Segment Display
+- **`SW[0]`**: Enable / Mute on-board **PWM Audio SFX** (`AUD_PWM` / `AUD_SD`, connect 3.5 mm speaker/headphones).
+- **`SW[1]`**: Enable on-board **SPI ADXL362 Accelerometer** tilt movement + shake action (Slave: tilt moves cursor, shake rotates ship; Master: tilt toggles mode, shake casts ready skill card).
+- **`SW[2]`**: Enable **CRT Naval Radar Scanlines** visual filter.
+- **`SW[3]`**: Switch **8-digit 7-segment display** between Live Game HUD (`r15 7-7`, aim coord, `bPLUS`) and live **SPI Accelerometer X/Y hex telemetry** (`Ac XX-YY`) + reveal Group O ES2E3 crest.
+- **On-board Buttons**: Slave `BTNU/D/L/R` move, `BTNC` ready/fire; Master `BTNL/R` toggle mode, `BTNC` start/restart, `BTNU` cast Slot 1, `BTND` cast Slot 2.
 
 ### Rebuild All 3 Bitstreams (Vivado Batch)
 ```powershell
@@ -103,7 +112,7 @@ If an inter-board UART cable is unplugged for `> 500 ms`, `link_ok` drops to `0`
 
 ## 4. Directory Structure & Verification Suite
 
-- `docs/` — [game_design_spec.md](./docs/game_design_spec.md), [protocol_spec.md](./docs/protocol_spec.md), [pinout_wiring.md](./docs/pinout_wiring.md), [dev_plan.md](./docs/dev_plan.md)
+- `docs/` — [player_guide.md](./docs/player_guide.md) (complete gameplay, controls & peripheral manual), [game_design_spec.md](./docs/game_design_spec.md), [protocol_spec.md](./docs/protocol_spec.md), [pinout_wiring.md](./docs/pinout_wiring.md), [dev_plan.md](./docs/dev_plan.md)
 - `rtl/comms/` — Layer 1 UART (`baud_gen`, `sync_2ff`, `uart_tx`, `uart_rx`) + Layer 2 reliable framer (`link_ctrl`)
 - `rtl/game/common/` — Shared definitions (`game_defs.vh`), `ship_geom`, `ship_overlap`, `lfsr_prng`
 - `rtl/game/master/` — `master_bridge`, `master_state`, `master_skills`, `master_game_fsm`, `master_core`

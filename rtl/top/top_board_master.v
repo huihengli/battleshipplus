@@ -1,13 +1,16 @@
 `timescale 1ns / 1ps
 
 // module: top_board_master
-// purpose: Board 3 (Master / Host / Referee) complete top-level integration for Nexys 4 DDR.
+// purpose: Board 3 (Master / Host / Referee) complete top-level integration for Nexys 4 DDR (Group O).
 //          integrates:
 //            - clk_gen_vga (phase-aligned 100 MHz system + 25 MHz VGA pixel clocks)
 //            - 2x physical UART + Layer-2 link_ctrl (JD <-> Board 1 P1, JA <-> Board 2 P2)
-//            - PS/2 keyboard receiver + Scancode Set 2 decoder
+//            - PS/2 USB-HID keyboard + debounced BTNU/D/L/R/C backup controls
+//            - SPI Mode-0 ADXL362 3-axis accelerometer (SW[1]: tilt mode toggle & shake-to-cast)
+//            - PWM mono audio SFX synthesizer (SW[0]: enable/mute)
+//            - 8-digit multiplexed 7-segment telemetry display (SW[3]: HUD vs SPI X/Y hex)
 //            - master_core (authoritative FSM, state, 4 global skills, dual-link bridge)
-//            - 640x480 @ 60 Hz global God-Eye VGA renderer + status LED diagnostics
+//            - 640x480 @ 60 Hz global God-Eye VGA renderer with 100 px animated Group O Info Bar
 
 module top_board_master #(
     parameter integer INTERBYTE_TO = 100_000,     // 1 ms at 100 MHz
@@ -15,14 +18,38 @@ module top_board_master #(
     parameter integer LINK_TO      = 50_000_000,  // 500 ms
     parameter integer HB_PERIOD    = 10_000_000,  // 100 ms SYNC_STATE heartbeat
     parameter integer PS2_BIT_TO   = 100_000,     // 1 ms PS/2 inter-bit timeout
+    parameter integer BTN_DB_MAX   = 1_000_000,   // 10 ms button debounce
     parameter [31:0]  PRNG_SEED    = 32'hACE1_BEEF
 )(
     input  wire        clk,        // E3: 100 MHz oscillator
     input  wire        rst_n,      // C12: CPU_RESETN (active-low)
 
+    // User switches & pushbuttons
+    input  wire [3:0]  sw,         // SW0:Audio, SW1:Tilt/Shake, SW2:CRT, SW3:Accel 7-Seg/Easter Egg
+    input  wire        btn_u,      // M18: Cast Slot 1
+    input  wire        btn_d,      // P18: Cast Slot 2
+    input  wire        btn_l,      // P17: Toggle Mode (MENU)
+    input  wire        btn_r,      // M17: Toggle Mode (MENU)
+    input  wire        btn_c,      // N17: Start / Restart
+
     // USB-HID PS/2 keyboard
     input  wire        ps2_clk,    // F4
     input  wire        ps2_data,   // B2
+
+    // On-board ADXL362 SPI Accelerometer
+    input  wire        acl_miso,   // E15
+    output wire        acl_mosi,   // F14
+    output wire        acl_sclk,   // F15
+    output wire        acl_csn,    // D15
+
+    // On-board Mono PWM Audio Out
+    output wire        aud_pwm,    // A11
+    output wire        aud_sd,     // D12
+
+    // On-board 8-digit 7-Segment Display
+    output wire [6:0]  seg,        // CA..CG (active-low)
+    output wire        dp,         // H15 (active-low)
+    output wire [7:0]  an,         // AN[7:0] (active-low)
 
     // Link 1: Pmod JD <-> Board 1 (Slave P1) Pmod JA
     input  wire        p1_uart_rx, // H4 (JD1)
@@ -57,6 +84,19 @@ module top_board_master #(
         .rst_100_n   (rst_100_n),
         .rst_25_n    (rst_25_n)
     );
+
+    // 2-FF synchronize slide switches into 100 MHz domain
+    (* ASYNC_REG = "TRUE" *) reg [3:0] sw_m;
+    (* ASYNC_REG = "TRUE" *) reg [3:0] sw_s;
+    always @(posedge clk_100) begin
+        if (!rst_100_n) begin
+            sw_m <= 4'd0;
+            sw_s <= 4'd0;
+        end else begin
+            sw_m <= sw;
+            sw_s <= sw_m;
+        end
+    end
 
     // -------------------------------------------------------------------------
     // 2. Dual Inter-Board UART (Layer 1) + Reliable Packet Links (Layer 2)
@@ -195,7 +235,7 @@ module top_board_master #(
     );
 
     // -------------------------------------------------------------------------
-    // 3. PS/2 Keyboard Input Stack (100 MHz domain)
+    // 3. PS/2 Keyboard, Debounced Pushbuttons & SPI Accelerometer Inputs
     // -------------------------------------------------------------------------
     wire [7:0] ps2_byte;
     wire       ps2_valid, ps2_err;
@@ -238,12 +278,38 @@ module top_board_master #(
         .last_scancode (ps2_last_unused)
     );
 
-    // Master key bindings per docs/game_design_spec.md Section 5.1
-    wire m_key_start = ps2_ok;
-    wire m_key_mode  = ps2_mode | ps2_lt | ps2_rt;
-    wire m_key_slot0 = ps2_sel1;
-    wire m_key_slot1 = ps2_sel2;
-    wire m_key_esc   = ps2_esc;
+    wire [4:0] btn_p;
+    wire [4:0] btn_lvl_unused;
+    btn_debounce #(.DEBOUNCE_MAX(BTN_DB_MAX)) u_btns (
+        .clk       (clk_100),
+        .rst_n     (rst_100_n),
+        .btn_raw   ({btn_c, btn_r, btn_l, btn_d, btn_u}),
+        .btn_pulse (btn_p),
+        .btn_level (btn_lvl_unused)
+    );
+
+    wire signed [7:0] acl_x, acl_y, acl_z_unused;
+    wire              acl_valid_unused;
+    wire              tilt_up_unused, tilt_dn_unused, tilt_lt, tilt_rt, shake_pulse;
+
+    adxl362_spi u_accel (
+        .clk          (clk_100),
+        .rst_n        (rst_100_n),
+        .tilt_en      (sw_s[1]),
+        .acl_miso     (acl_miso),
+        .acl_mosi     (acl_mosi),
+        .acl_sclk     (acl_sclk),
+        .acl_csn      (acl_csn),
+        .acl_x        (acl_x),
+        .acl_y        (acl_y),
+        .acl_z        (acl_z_unused),
+        .sample_valid (acl_valid_unused),
+        .tilt_up      (tilt_up_unused),
+        .tilt_dn      (tilt_dn_unused),
+        .tilt_lt      (tilt_lt),
+        .tilt_rt      (tilt_rt),
+        .shake_pulse  (shake_pulse)
+    );
 
     // -------------------------------------------------------------------------
     // 4. Master Authoritative Game Engine (Layer 3, 100 MHz domain)
@@ -259,11 +325,18 @@ module top_board_master #(
     wire [2:0]   slot0, slot1;
     wire         charge_move_cnt;
     wire [1:0]   last_skill_unused;
-    wire [3:0]   last_skill_seq_unused;
+    wire [3:0]   last_skill_seq;
     wire [1:0]   sonar_ttl;
     wire [3:0]   sonar_p1_col, sonar_p2_col;
     wire [2:0]   sonar_p1_row, sonar_p2_row;
     wire         sonar_p1_det, sonar_p2_det;
+
+    // Unified controls: PS/2 keyboard + on-board buttons + SPI tilt/shake
+    wire m_key_start = ps2_ok | btn_p[4];
+    wire m_key_mode  = ps2_mode | ps2_lt | ps2_rt | btn_p[2] | btn_p[3] | tilt_lt | tilt_rt;
+    wire m_key_slot0 = ps2_sel1 | btn_p[0] | (shake_pulse && (slot0 != SKILL_EMPTY));
+    wire m_key_slot1 = ps2_sel2 | btn_p[1] | (shake_pulse && (slot0 == SKILL_EMPTY) && (slot1 != SKILL_EMPTY));
+    wire m_key_esc   = ps2_esc;
 
     master_core #(
         .HB_PERIOD (HB_PERIOD),
@@ -310,7 +383,7 @@ module top_board_master #(
         .slot1            (slot1),
         .charge_move_cnt  (charge_move_cnt),
         .last_skill       (last_skill_unused),
-        .last_skill_seq   (last_skill_seq_unused),
+        .last_skill_seq   (last_skill_seq),
         .sonar_ttl        (sonar_ttl),
         .sonar_p1_col     (sonar_p1_col),
         .sonar_p1_row     (sonar_p1_row),
@@ -321,7 +394,78 @@ module top_board_master #(
     );
 
     // -------------------------------------------------------------------------
-    // 5. Global God-Eye 640x480 @ 60 Hz VGA Renderer (25 MHz domain)
+    // 5. PWM Audio SFX & 8-Digit 7-Segment Telemetry Display
+    // -------------------------------------------------------------------------
+    reg [1:0] prev_screen, prev_turn;
+    reg [2:0] prev_p1_hp, prev_p2_hp;
+    reg [5:0] prev_alive;
+    reg [3:0] prev_sk_seq;
+
+    always @(posedge clk_100) begin
+        if (!rst_100_n) begin
+            prev_screen <= SCR_MENU;
+            prev_turn   <= TURN_NONE;
+            prev_p1_hp  <= FLEET_MAX_HP;
+            prev_p2_hp  <= FLEET_MAX_HP;
+            prev_alive  <= 6'b111_111;
+            prev_sk_seq <= 4'd0;
+        end else begin
+            prev_screen <= screen;
+            prev_turn   <= turn;
+            prev_p1_hp  <= p1_hp;
+            prev_p2_hp  <= p2_hp;
+            prev_alive  <= ships_alive;
+            prev_sk_seq <= last_skill_seq;
+        end
+    end
+
+    wire sfx_win   = (screen == SCR_VICTORY) && (prev_screen != SCR_VICTORY);
+    wire sfx_sunk  = (screen == SCR_BATTLE)  && ((prev_alive & ~ships_alive) != 6'd0);
+    wire sfx_hit   = (screen == SCR_BATTLE)  && ((p1_hp < prev_p1_hp) || (p2_hp < prev_p2_hp));
+    wire sfx_miss  = (screen == SCR_BATTLE)  && (prev_screen == SCR_BATTLE) && (turn != prev_turn) && !sfx_hit;
+    wire sfx_skill = (last_skill_seq != prev_sk_seq);
+    wire sfx_click = m_key_start | m_key_mode | m_key_esc;
+
+    audio_sfx u_audio (
+        .clk       (clk_100),
+        .rst_n     (rst_100_n),
+        .audio_en  (sw_s[0]),
+        .sfx_click (sfx_click),
+        .sfx_miss  (sfx_miss),
+        .sfx_hit   (sfx_hit),
+        .sfx_sunk  (sfx_sunk),
+        .sfx_skill (sfx_skill),
+        .sfx_win   (sfx_win),
+        .aud_pwm   (aud_pwm),
+        .aud_sd    (aud_sd)
+    );
+
+    seven_seg_mux #(
+        .VIEW_MASTER (1'b1),
+        .IS_P2       (1'b0)
+    ) u_7seg (
+        .clk            (clk_100),
+        .rst_n          (rst_100_n),
+        .telem_mode     (sw_s[3]),
+        .screen         (screen),
+        .winner         (winner),
+        .round_limit_en (round_limit_en),
+        .rounds_left    (rounds_left),
+        .p1_hp          (p1_hp),
+        .p2_hp          (p2_hp),
+        .sel_ship       (SHIP_BB),
+        .local_ready    (1'b0),
+        .aim_col        (4'd0),
+        .aim_row        (3'd0),
+        .acl_x          (acl_x),
+        .acl_y          (acl_y),
+        .seg            (seg),
+        .dp             (dp),
+        .an             (an)
+    );
+
+    // -------------------------------------------------------------------------
+    // 6. Global God-Eye 640x480 @ 60 Hz VGA Renderer (25 MHz domain)
     // -------------------------------------------------------------------------
     wire [9:0] pix_x, pix_y;
     wire       video_active, frame_tick_unused, hsync_raw, vsync_raw;
@@ -384,6 +528,8 @@ module top_board_master #(
         .banner_skill   (LAST_SHOVE),
         .link_ok_p1     (link_ok_p1),
         .link_ok_p2     (link_ok_p2),
+        .crt_mode       (sw_s[2]),
+        .easter_egg     (sw_s[3]),
         .vga_hs         (vga_hs),
         .vga_vs         (vga_vs),
         .vga_r          (vga_r),
@@ -392,7 +538,7 @@ module top_board_master #(
     );
 
     // -------------------------------------------------------------------------
-    // 6. Board Diagnostic LEDs
+    // 7. Board Diagnostic LEDs
     // -------------------------------------------------------------------------
     assign led[0]     = link_ok_p1;
     assign led[1]     = link_ok_p2;

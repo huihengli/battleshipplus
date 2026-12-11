@@ -1,15 +1,18 @@
 `timescale 1ns / 1ps
 
 // module: top_board_slave
-// purpose: Parameterized Slave top-level integration for Digilent Nexys 4 DDR.
+// purpose: Parameterized Slave top-level integration for Digilent Nexys 4 DDR (Group O).
 //            - IS_P2 = 0: Board 1 (Player 1, cols A-G, Pmod JA <-> Master Pmod JD)
 //            - IS_P2 = 1: Board 2 (Player 2, cols H-N, Pmod JD <-> Master Pmod JA)
 //          integrates:
 //            - clk_gen_vga (phase-aligned 100 MHz system + 25 MHz VGA pixel clocks)
 //            - physical UART + Layer-2 link_ctrl
-//            - PS/2 keyboard receiver + Scancode Set 2 decoder
+//            - PS/2 USB-HID keyboard + debounced BTNU/D/L/R/C backup controls
+//            - SPI Mode-0 ADXL362 3-axis accelerometer (SW[1]: tilt move & shake-to-rotate)
+//            - PWM mono audio SFX synthesizer (SW[0]: enable/mute)
+//            - 8-digit multiplexed 7-segment display (SW[3]: HUD/Aim vs SPI X/Y hex)
 //            - slave_core (private view mirror, local placement/aim FSM, auto RESYNC_REQ)
-//            - 640x480 @ 60 Hz private fog-of-war VGA renderer + status LED diagnostics
+//            - 640x480 @ 60 Hz private fog-of-war VGA renderer with 100 px Group O Info Bar
 
 module top_board_slave #(
     parameter [0:0]   IS_P2         = 1'b0,
@@ -18,14 +21,38 @@ module top_board_slave #(
     parameter integer LINK_TO       = 50_000_000,  // 500 ms
     parameter integer KA_PERIOD     = 20_000_000,  // 200 ms keepalive
     parameter integer BANNER_CYCLES = 300_000_000, // 3.0 s event banner hold
-    parameter integer PS2_BIT_TO    = 100_000      // 1 ms PS/2 inter-bit timeout
+    parameter integer PS2_BIT_TO    = 100_000,     // 1 ms PS/2 inter-bit timeout
+    parameter integer BTN_DB_MAX    = 1_000_000    // 10 ms button debounce
 )(
     input  wire        clk,        // E3: 100 MHz oscillator
     input  wire        rst_n,      // C12: CPU_RESETN (active-low)
 
+    // User switches & pushbuttons
+    input  wire [3:0]  sw,         // SW0:Audio, SW1:Tilt/Shake, SW2:CRT, SW3:Accel 7-Seg/Easter Egg
+    input  wire        btn_u,      // M18: Move Up
+    input  wire        btn_d,      // P18: Move Down
+    input  wire        btn_l,      // P17: Move Left
+    input  wire        btn_r,      // M17: Move Right
+    input  wire        btn_c,      // N17: Ready / Fire
+
     // USB-HID PS/2 keyboard
     input  wire        ps2_clk,    // F4
     input  wire        ps2_data,   // B2
+
+    // On-board ADXL362 SPI Accelerometer
+    input  wire        acl_miso,   // E15
+    output wire        acl_mosi,   // F14
+    output wire        acl_sclk,   // F15
+    output wire        acl_csn,    // D15
+
+    // On-board Mono PWM Audio Out
+    output wire        aud_pwm,    // A11
+    output wire        aud_sd,     // D12
+
+    // On-board 8-digit 7-Segment Display
+    output wire [6:0]  seg,        // CA..CG (active-low)
+    output wire        dp,         // H15 (active-low)
+    output wire [7:0]  an,         // AN[7:0] (active-low)
 
     // Inter-board UART (JA on P1, JD on P2)
     output wire        uart_tx,
@@ -56,6 +83,19 @@ module top_board_slave #(
         .rst_100_n   (rst_100_n),
         .rst_25_n    (rst_25_n)
     );
+
+    // 2-FF synchronize slide switches into 100 MHz domain
+    (* ASYNC_REG = "TRUE" *) reg [3:0] sw_m;
+    (* ASYNC_REG = "TRUE" *) reg [3:0] sw_s;
+    always @(posedge clk_100) begin
+        if (!rst_100_n) begin
+            sw_m <= 4'd0;
+            sw_s <= 4'd0;
+        end else begin
+            sw_m <= sw;
+            sw_s <= sw_m;
+        end
+    end
 
     // -------------------------------------------------------------------------
     // 2. Inter-Board UART (Layer 1) + Reliable Packet Link (Layer 2)
@@ -130,7 +170,7 @@ module top_board_slave #(
     );
 
     // -------------------------------------------------------------------------
-    // 3. PS/2 Keyboard Input Stack (100 MHz domain)
+    // 3. PS/2 Keyboard, Debounced Pushbuttons & SPI Accelerometer Inputs
     // -------------------------------------------------------------------------
     wire [7:0] ps2_byte;
     wire       ps2_valid, ps2_err;
@@ -172,6 +212,47 @@ module top_board_slave #(
         .last_scancode (ps2_last_unused)
     );
 
+    wire [4:0] btn_p;
+    wire [4:0] btn_lvl_unused;
+    btn_debounce #(.DEBOUNCE_MAX(BTN_DB_MAX)) u_btns (
+        .clk       (clk_100),
+        .rst_n     (rst_100_n),
+        .btn_raw   ({btn_c, btn_r, btn_l, btn_d, btn_u}),
+        .btn_pulse (btn_p),
+        .btn_level (btn_lvl_unused)
+    );
+
+    wire signed [7:0] acl_x, acl_y, acl_z_unused;
+    wire              acl_valid_unused;
+    wire              tilt_up, tilt_dn, tilt_lt, tilt_rt, shake_pulse;
+
+    adxl362_spi u_accel (
+        .clk          (clk_100),
+        .rst_n        (rst_100_n),
+        .tilt_en      (sw_s[1]),
+        .acl_miso     (acl_miso),
+        .acl_mosi     (acl_mosi),
+        .acl_sclk     (acl_sclk),
+        .acl_csn      (acl_csn),
+        .acl_x        (acl_x),
+        .acl_y        (acl_y),
+        .acl_z        (acl_z_unused),
+        .sample_valid (acl_valid_unused),
+        .tilt_up      (tilt_up),
+        .tilt_dn      (tilt_dn),
+        .tilt_lt      (tilt_lt),
+        .tilt_rt      (tilt_rt),
+        .shake_pulse  (shake_pulse)
+    );
+
+    // Unified player controls: PS/2 keyboard + on-board buttons + SPI tilt/shake
+    wire in_up  = key_up  | btn_p[0] | tilt_up;
+    wire in_dn  = key_dn  | btn_p[1] | tilt_dn;
+    wire in_lt  = key_lt  | btn_p[2] | tilt_lt;
+    wire in_rt  = key_rt  | btn_p[3] | tilt_rt;
+    wire in_rot = key_rot | shake_pulse;
+    wire in_ok  = key_ok  | btn_p[4];
+
     // -------------------------------------------------------------------------
     // 4. Slave Local Game Core & Private View Mirror (Layer 3, 100 MHz domain)
     // -------------------------------------------------------------------------
@@ -197,7 +278,7 @@ module top_board_slave #(
     wire [1:0]   sonar_ttl;
     wire [3:0]   sonar_col;
     wire [2:0]   sonar_row;
-    wire         banner_pulse_unused, banner_active;
+    wire         banner_pulse, banner_active;
     wire [1:0]   banner_skill;
 
     slave_core #(
@@ -207,16 +288,16 @@ module top_board_slave #(
     ) u_slave_core (
         .clk                  (clk_100),
         .rst_n                (rst_100_n),
-        .key_up               (key_up),
-        .key_dn               (key_dn),
-        .key_lt               (key_lt),
-        .key_rt               (key_rt),
-        .key_rot              (key_rot),
+        .key_up               (in_up),
+        .key_dn               (in_dn),
+        .key_lt               (in_lt),
+        .key_rt               (in_rt),
+        .key_rot              (in_rot),
         .key_sel1             (key_sel1),
         .key_sel2             (key_sel2),
         .key_sel3             (key_sel3),
         .key_tab              (key_tab),
-        .key_ok               (key_ok),
+        .key_ok               (in_ok),
         .link_tx_req          (pkt_tx_req),
         .link_tx_op           (pkt_tx_op),
         .link_tx_pay          (pkt_tx_pay),
@@ -259,13 +340,84 @@ module top_board_slave #(
         .sonar_col            (sonar_col),
         .sonar_row            (sonar_row),
         .sonar_det            (sonar_det),
-        .banner_pulse         (banner_pulse_unused),
+        .banner_pulse         (banner_pulse),
         .banner_active        (banner_active),
         .banner_skill         (banner_skill)
     );
 
     // -------------------------------------------------------------------------
-    // 5. Private Fog-of-War 640x480 @ 60 Hz VGA Renderer (25 MHz domain)
+    // 5. PWM Audio SFX & 8-Digit 7-Segment Telemetry Display
+    // -------------------------------------------------------------------------
+    reg [1:0] prev_screen, prev_turn;
+    reg [2:0] prev_p1_hp, prev_p2_hp;
+    reg [2:0] prev_own_alive, prev_en_rev;
+
+    always @(posedge clk_100) begin
+        if (!rst_100_n) begin
+            prev_screen    <= SCR_MENU;
+            prev_turn      <= TURN_NONE;
+            prev_p1_hp     <= FLEET_MAX_HP;
+            prev_p2_hp     <= FLEET_MAX_HP;
+            prev_own_alive <= 3'b111;
+            prev_en_rev    <= 3'b000;
+        end else begin
+            prev_screen    <= screen;
+            prev_turn      <= turn;
+            prev_p1_hp     <= p1_hp;
+            prev_p2_hp     <= p2_hp;
+            prev_own_alive <= own_ships_alive;
+            prev_en_rev    <= enemy_ships_revealed;
+        end
+    end
+
+    wire sfx_win   = (screen == SCR_VICTORY) && (prev_screen != SCR_VICTORY);
+    wire sfx_sunk  = (screen == SCR_BATTLE)  &&
+                     (((prev_own_alive & ~own_ships_alive) != 3'd0) ||
+                      ((~prev_en_rev & enemy_ships_revealed) != 3'd0));
+    wire sfx_hit   = (screen == SCR_BATTLE)  && ((p1_hp < prev_p1_hp) || (p2_hp < prev_p2_hp));
+    wire sfx_miss  = (screen == SCR_BATTLE)  && (prev_screen == SCR_BATTLE) && (turn != prev_turn) && !sfx_hit;
+    wire sfx_click = in_up | in_dn | in_lt | in_rt | in_rot | in_ok | key_sel1 | key_sel2 | key_sel3 | key_tab;
+
+    audio_sfx u_audio (
+        .clk       (clk_100),
+        .rst_n     (rst_100_n),
+        .audio_en  (sw_s[0]),
+        .sfx_click (sfx_click),
+        .sfx_miss  (sfx_miss),
+        .sfx_hit   (sfx_hit),
+        .sfx_sunk  (sfx_sunk),
+        .sfx_skill (banner_pulse),
+        .sfx_win   (sfx_win),
+        .aud_pwm   (aud_pwm),
+        .aud_sd    (aud_sd)
+    );
+
+    seven_seg_mux #(
+        .VIEW_MASTER (1'b0),
+        .IS_P2       (IS_P2)
+    ) u_7seg (
+        .clk            (clk_100),
+        .rst_n          (rst_100_n),
+        .telem_mode     (sw_s[3]),
+        .screen         (screen),
+        .winner         (winner),
+        .round_limit_en (round_limit_en),
+        .rounds_left    (rounds_left),
+        .p1_hp          (p1_hp),
+        .p2_hp          (p2_hp),
+        .sel_ship       (sel_ship),
+        .local_ready    (local_ready),
+        .aim_col        (aim_col),
+        .aim_row        (aim_row),
+        .acl_x          (acl_x),
+        .acl_y          (acl_y),
+        .seg            (seg),
+        .dp             (dp),
+        .an             (an)
+    );
+
+    // -------------------------------------------------------------------------
+    // 6. Private Fog-of-War 640x480 @ 60 Hz VGA Renderer (25 MHz domain)
     // -------------------------------------------------------------------------
     wire [9:0] pix_x, pix_y;
     wire       video_active, frame_tick_unused, hsync_raw, vsync_raw;
@@ -334,6 +486,8 @@ module top_board_slave #(
         .banner_skill   (banner_skill),
         .link_ok_p1     (link_ok),
         .link_ok_p2     (1'b1),
+        .crt_mode       (sw_s[2]),
+        .easter_egg     (sw_s[3]),
         .vga_hs         (vga_hs),
         .vga_vs         (vga_vs),
         .vga_r          (vga_r),
@@ -342,7 +496,7 @@ module top_board_slave #(
     );
 
     // -------------------------------------------------------------------------
-    // 6. Board Diagnostic LEDs
+    // 7. Board Diagnostic LEDs
     // -------------------------------------------------------------------------
     wire my_turn = (turn == (IS_P2 ? TURN_P2 : TURN_P1));
 

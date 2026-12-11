@@ -91,6 +91,8 @@ module tb_vga_renderer;
         .banner_skill   (LAST_SHOVE),
         .link_ok_p1     (1'b1),
         .link_ok_p2     (1'b1),
+        .crt_mode       (1'b0),
+        .easter_egg     (1'b0),
         .vga_hs         (m_hs),
         .vga_vs         (m_vs),
         .vga_r          (m_r),
@@ -141,6 +143,8 @@ module tb_vga_renderer;
         .banner_skill   (LAST_SHOVE),
         .link_ok_p1     (1'b1),
         .link_ok_p2     (1'b1),
+        .crt_mode       (1'b0),
+        .easter_egg     (1'b0),
         .vga_hs         (s_hs),
         .vga_vs         (s_vs),
         .vga_r          (s_r),
@@ -153,7 +157,7 @@ module tb_vga_renderer;
     logic [11:0] s_fb [0:479][0:639];
 
     function automatic logic [11:0] tile_px(input logic [11:0] fb [0:479][0:639], input int col, input int row, input int lx, input int ly);
-        return fb[80 + row*32 + ly][96 + col*32 + lx];
+        return fb[116 + row*32 + ly][96 + col*32 + lx];
     endfunction
 
     initial begin
@@ -218,9 +222,14 @@ module tb_vga_renderer;
         end
 
         // Exact pixel-level geometry & color assertions
-        // 1. G|H center divider at x=320, y=120 -> bright white #FFF
-        if (m_fb[120][320] !== 12'hFFF || s_fb[120][320] !== 12'hFFF) begin
-            $error("G|H divider color mismatch: m=%03h s=%03h", m_fb[120][320], s_fb[120][320]);
+        // 0. ES2E3 100 px Info Bar bottom border at y=99, x=200 (Master purple #95F, Slave P1 cyan #3AF)
+        if (m_fb[99][200] !== 12'h95F || s_fb[99][200] !== 12'h3AF) begin
+            $error("100px Info Bar border mismatch at y=99: m=%03h s=%03h", m_fb[99][200], s_fb[99][200]);
+            err_cnt++;
+        end
+        // 1. G|H center divider at x=320, y=160 -> bright white #FFF
+        if (m_fb[160][320] !== 12'hFFF || s_fb[160][320] !== 12'hFFF) begin
+            $error("G|H divider color mismatch: m=%03h s=%03h", m_fb[160][320], s_fb[160][320]);
             err_cnt++;
         end
         // 2. P1 intact BB at (1,1), interior pixel (10,10) -> #27D (Blue P1 hull) on both Master & Slave

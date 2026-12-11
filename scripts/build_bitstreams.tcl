@@ -1,9 +1,10 @@
-# BattleshipPlus — Non-Project Vivado Batch Build Script for All 3 Nexys 4 DDR Boards
+# BattleshipPlus (Group O) — Non-Project Vivado Batch Build Script for All 3 Nexys 4 DDR Boards
 # Usage: vivado -mode batch -nojournal -log build_bitstreams.log -source scripts/build_bitstreams.tcl
-# Outputs:
-#   bitstreams/master.bit    (Board 3: Master)
-#   bitstreams/slave_p1.bit  (Board 1: Slave P1, IS_P2=0)
-#   bitstreams/slave_p2.bit  (Board 2: Slave P2, IS_P2=1)
+#   (or in Vivado GUI: Tools -> Run Tcl Script... -> scripts/build_bitstreams.tcl)
+# Outputs (ES2E3 submission naming):
+#   bitstreams/GroupO_board3_master.bit  (Board 3: Master)
+#   bitstreams/GroupO_board1_player1.bit (Board 1: Slave P1, IS_P2=0)
+#   bitstreams/GroupO_board2_player2.bit (Board 2: Slave P2, IS_P2=1)
 
 set script_dir [file dirname [file normalize [info script]]]
 set root       [file dirname $script_dir]
@@ -65,6 +66,10 @@ set common_io [list \
     "$root/rtl/io/clk_gen_vga.v" \
     "$root/rtl/io/ps2_rx.v" \
     "$root/rtl/io/ps2_key_decoder.v" \
+    "$root/rtl/io/btn_debounce.v" \
+    "$root/rtl/io/adxl362_spi.v" \
+    "$root/rtl/io/audio_sfx.v" \
+    "$root/rtl/io/seven_seg_mux.v" \
     "$root/rtl/io/vga_timing.v" \
     "$root/rtl/io/font_5x7.v" \
     "$root/rtl/io/vga_renderer.v" \
@@ -92,9 +97,9 @@ set slave_rtl [concat $common_comms $common_io [list \
     "$root/rtl/top/top_board_slave.v" \
 ]]
 
-build_board "master"   "top_board_master" "$root/constraints/nexys4ddr_master.xdc"   $master_rtl {}           "$out_dir/master.bit"
-build_board "slave_p1" "top_board_slave"  "$root/constraints/nexys4ddr_slave_p1.xdc" $slave_rtl  {IS_P2=1'b0} "$out_dir/slave_p1.bit"
-build_board "slave_p2" "top_board_slave"  "$root/constraints/nexys4ddr_slave_p2.xdc" $slave_rtl  {IS_P2=1'b1} "$out_dir/slave_p2.bit"
+build_board "master"   "top_board_master" "$root/constraints/nexys4ddr_master.xdc"   $master_rtl {}           "$out_dir/GroupO_board3_master.bit"
+build_board "slave_p1" "top_board_slave"  "$root/constraints/nexys4ddr_slave_p1.xdc" $slave_rtl  {IS_P2=1'b0} "$out_dir/GroupO_board1_player1.bit"
+build_board "slave_p2" "top_board_slave"  "$root/constraints/nexys4ddr_slave_p2.xdc" $slave_rtl  {IS_P2=1'b1} "$out_dir/GroupO_board2_player2.bit"
 
 puts "ALL_3_BITSTREAMS_BUILT"
 exit

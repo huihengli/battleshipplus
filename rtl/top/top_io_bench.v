@@ -1,26 +1,47 @@
 `timescale 1ns / 1ps
 
 // module: top_io_bench
-// purpose: standalone single-board Nexys 4 DDR bench-test harness for Phase 4
-//          (PS/2 keyboard + 640x480 @ 60 Hz VGA bring-up without needing 3 boards).
+// purpose: standalone single-board Nexys 4 DDR bench-test harness (Group O)
+//          verifying PS/2 keyboard, BTNU/D/L/R/C buttons, SW[3:0] switches,
+//          SPI ADXL362 accelerometer, PWM audio SFX, 8-digit 7-seg display,
+//          and 640x480 @ 60 Hz VGA renderer with 100 px animated Info Bar.
 //          - LED[7:0]:  last PS/2 scancode byte
 //          - LED[8]:    event banner active
 //          - LED[9]:    sonar_det toggle
 //          - LED[10]:   MMCM locked
 //          - LED[11]:   sticky PS/2 parity/frame error flag
 //          - LED[15:12]: wrapping counter of decoded key presses (proves single-pulse)
-//          - Keyboard: WASD/Arrows move aim reticle, Space/Enter cycles tile mark,
-//                      1/2 cycle skill slots, 3 toggles Sonar DETECTED/CLEAR,
-//                      R toggles Freeze badges, M cycles Slave banner, Esc resets scene.
+//          - Controls: WASD/Arrows/Buttons/Tilt move aim reticle, Space/BTNC cycles mark,
+//                      1/2 cycle skill slots, 3 toggles Sonar, R/Shake toggles Freeze,
+//                      M cycles banner, Esc resets, SW0=Audio, SW1=Tilt, SW2=CRT, SW3=Accel 7-seg.
 
 module top_io_bench #(
-    parameter [0:0] VIEW_MASTER = 1'b1
+    parameter [0:0] VIEW_MASTER = 1'b0 // Slave battle view by default so yellow aiming reticle is visible!
 )(
     input  wire        clk,
     input  wire        rst_n,
 
+    input  wire [3:0]  sw,
+    input  wire        btn_u,
+    input  wire        btn_d,
+    input  wire        btn_l,
+    input  wire        btn_r,
+    input  wire        btn_c,
+
     input  wire        ps2_clk,
     input  wire        ps2_data,
+
+    input  wire        acl_miso,
+    output wire        acl_mosi,
+    output wire        acl_sclk,
+    output wire        acl_csn,
+
+    output wire        aud_pwm,
+    output wire        aud_sd,
+
+    output wire [6:0]  seg,
+    output wire        dp,
+    output wire [7:0]  an,
 
     output wire [15:0] led,
     output wire        vga_hs,
@@ -47,8 +68,20 @@ module top_io_bench #(
         .rst_25_n    (rst_25_n)
     );
 
+    (* ASYNC_REG = "TRUE" *) reg [3:0] sw_m;
+    (* ASYNC_REG = "TRUE" *) reg [3:0] sw_s;
+    always @(posedge clk_100) begin
+        if (!rst_100_n) begin
+            sw_m <= 4'd0;
+            sw_s <= 4'd0;
+        end else begin
+            sw_m <= sw;
+            sw_s <= sw_m;
+        end
+    end
+
     // -------------------------------------------------------------------------
-    // PS/2 Receiver + Key Decoder (100 MHz domain)
+    // PS/2 Keyboard, Pushbuttons & SPI Accelerometer (100 MHz domain)
     // -------------------------------------------------------------------------
     wire [7:0] ps2_byte;
     wire       ps2_valid, ps2_err;
@@ -90,22 +123,61 @@ module top_io_bench #(
         .last_scancode (last_scancode)
     );
 
+    wire [4:0] btn_p;
+    wire [4:0] btn_lvl_unused;
+    btn_debounce u_btns (
+        .clk       (clk_100),
+        .rst_n     (rst_100_n),
+        .btn_raw   ({btn_c, btn_r, btn_l, btn_d, btn_u}),
+        .btn_pulse (btn_p),
+        .btn_level (btn_lvl_unused)
+    );
+
+    wire signed [7:0] acl_x, acl_y, acl_z_unused;
+    wire              acl_valid_unused;
+    wire              tilt_up, tilt_dn, tilt_lt, tilt_rt, shake_pulse;
+
+    adxl362_spi u_accel (
+        .clk          (clk_100),
+        .rst_n        (rst_100_n),
+        .tilt_en      (sw_s[1]),
+        .acl_miso     (acl_miso),
+        .acl_mosi     (acl_mosi),
+        .acl_sclk     (acl_sclk),
+        .acl_csn      (acl_csn),
+        .acl_x        (acl_x),
+        .acl_y        (acl_y),
+        .acl_z        (acl_z_unused),
+        .sample_valid (acl_valid_unused),
+        .tilt_up      (tilt_up),
+        .tilt_dn      (tilt_dn),
+        .tilt_lt      (tilt_lt),
+        .tilt_rt      (tilt_rt),
+        .shake_pulse  (shake_pulse)
+    );
+
+    wire in_up  = key_up  | btn_p[0] | tilt_up;
+    wire in_dn  = key_dn  | btn_p[1] | tilt_dn;
+    wire in_lt  = key_lt  | btn_p[2] | tilt_lt;
+    wire in_rt  = key_rt  | btn_p[3] | tilt_rt;
+    wire in_ok  = key_ok  | btn_p[4];
+    wire in_rot = key_rot | shake_pulse;
+
     // -------------------------------------------------------------------------
     // Interactive Dummy Game Scene (100 MHz domain)
     // -------------------------------------------------------------------------
-    // Packed 6 ships: {col[3:0], row[2:0], dir[1:0], hit_mask[2:0]}
-    localparam [11:0] DUMMY_P1_BB = {4'd1, 3'd1, DIR_E, 3'b000}; // intact len 3
-    localparam [11:0] DUMMY_P1_CR = {4'd1, 3'd3, DIR_S, 3'b001}; // damaged len 2
-    localparam [11:0] DUMMY_P1_PB = {4'd4, 3'd5, DIR_E, 3'b011}; // sunk len 2
+    localparam [11:0] DUMMY_P1_BB = {4'd1, 3'd1, DIR_E, 3'b000};
+    localparam [11:0] DUMMY_P1_CR = {4'd1, 3'd3, DIR_S, 3'b001};
+    localparam [11:0] DUMMY_P1_PB = {4'd4, 3'd5, DIR_E, 3'b011};
 
-    localparam [11:0] DUMMY_P2_BB = {4'd8,  3'd1, DIR_E, 3'b000}; // intact len 3
-    localparam [11:0] DUMMY_P2_CR = {4'd11, 3'd2, DIR_S, 3'b010}; // damaged len 2
-    localparam [11:0] DUMMY_P2_PB = {4'd9,  3'd6, DIR_E, 3'b011}; // sunk len 2
+    localparam [11:0] DUMMY_P2_BB = {4'd8,  3'd1, DIR_E, 3'b000};
+    localparam [11:0] DUMMY_P2_CR = {4'd11, 3'd2, DIR_S, 3'b010};
+    localparam [11:0] DUMMY_P2_PB = {4'd9,  3'd6, DIR_E, 3'b011};
 
     wire [71:0] dummy_ships_flat  = {DUMMY_P2_PB, DUMMY_P2_CR, DUMMY_P2_BB,
                                      DUMMY_P1_PB, DUMMY_P1_CR, DUMMY_P1_BB};
-    wire [5:0]  dummy_ships_alive = 6'b011_011; // both PBs sunk, BB & CR alive
-    wire [5:0]  dummy_ships_vis   = VIEW_MASTER ? 6'b111_111 : 6'b100_111;
+    wire [5:0]  dummy_ships_alive = 6'b011_011;
+    wire [5:0]  dummy_ships_vis   = 6'b111_111;
 
     reg [223:0] shot_marks;
     reg [3:0]   aim_col;
@@ -124,7 +196,6 @@ module top_io_bench #(
     always @(posedge clk_100) begin
         if (!rst_100_n) begin
             shot_marks     <= 224'd0;
-            // Pre-populate sample hit/miss markers
             shot_marks[(3*14 + 1) * 2 +: 2]  <= MARK_HIT;
             shot_marks[(5*14 + 4) * 2 +: 2]  <= MARK_HIT;
             shot_marks[(5*14 + 5) * 2 +: 2]  <= MARK_HIT;
@@ -141,13 +212,14 @@ module top_io_bench #(
             freeze_p1      <= 1'b0;
             freeze_p2      <= 1'b1;
             sonar_p1_det   <= 1'b1;
-            banner_active  <= 1'b1;
+            banner_active  <= 1'b0;
             banner_skill   <= LAST_SHOVE;
             key_cnt        <= 4'd0;
             ps2_err_sticky <= 1'b0;
         end else begin
             if (ps2_err)       ps2_err_sticky <= 1'b1;
-            if (any_key_pulse) key_cnt <= key_cnt + 4'd1;
+            if (any_key_pulse || (btn_p != 5'd0) || tilt_up || tilt_dn || tilt_lt || tilt_rt || shake_pulse)
+                key_cnt <= key_cnt + 4'd1;
 
             if (key_esc) begin
                 aim_col       <= 4'd10;
@@ -157,15 +229,15 @@ module top_io_bench #(
                 freeze_p1     <= 1'b0;
                 freeze_p2     <= 1'b1;
                 sonar_p1_det  <= 1'b1;
-                banner_active <= 1'b1;
+                banner_active <= 1'b0;
                 banner_skill  <= LAST_SHOVE;
             end else begin
-                if (key_up && (aim_row > ROW_MIN))        aim_row <= aim_row - 3'd1;
-                if (key_dn && (aim_row < ROW_MAX))        aim_row <= aim_row + 3'd1;
-                if (key_lt && (aim_col > P2_COL_MIN))     aim_col <= aim_col - 4'd1;
-                if (key_rt && (aim_col < P2_COL_MAX))     aim_col <= aim_col + 4'd1;
+                if (in_up && (aim_row > ROW_MIN))        aim_row <= aim_row - 3'd1;
+                if (in_dn && (aim_row < ROW_MAX))        aim_row <= aim_row + 3'd1;
+                if (in_lt && (aim_col > P2_COL_MIN))     aim_col <= aim_col - 4'd1;
+                if (in_rt && (aim_col < P2_COL_MAX))     aim_col <= aim_col + 4'd1;
 
-                if (key_ok) begin
+                if (in_ok) begin
                     shot_marks[aim_tile_idx * 2 +: 2] <=
                         (cur_aim_mark == MARK_NONE) ? MARK_MISS :
                         ((cur_aim_mark == MARK_MISS) ? MARK_HIT : MARK_NONE);
@@ -173,17 +245,55 @@ module top_io_bench #(
                 if (key_sel1) slot0 <= (slot0 == SKILL_SONAR) ? SKILL_EMPTY : (slot0 + 3'd1);
                 if (key_sel2) slot1 <= (slot1 == SKILL_SONAR) ? SKILL_EMPTY : (slot1 + 3'd1);
                 if (key_sel3) sonar_p1_det <= ~sonar_p1_det;
-                if (key_rot) begin
+                if (in_rot) begin
                     freeze_p1 <= ~freeze_p1;
                     freeze_p2 <= ~freeze_p2;
                 end
                 if (key_mode) begin
-                    banner_active <= 1'b1;
+                    banner_active <= ~banner_active;
                     banner_skill  <= banner_skill + 2'd1;
                 end
             end
         end
     end
+
+    audio_sfx u_audio (
+        .clk       (clk_100),
+        .rst_n     (rst_100_n),
+        .audio_en  (sw_s[0]),
+        .sfx_click (in_up | in_dn | in_lt | in_rt | key_sel1 | key_sel2),
+        .sfx_miss  (in_ok && (cur_aim_mark == MARK_NONE)),
+        .sfx_hit   (in_ok && (cur_aim_mark == MARK_MISS)),
+        .sfx_sunk  (key_esc),
+        .sfx_skill (in_rot | key_sel3 | key_mode),
+        .sfx_win   (1'b0),
+        .aud_pwm   (aud_pwm),
+        .aud_sd    (aud_sd)
+    );
+
+    seven_seg_mux #(
+        .VIEW_MASTER (VIEW_MASTER),
+        .IS_P2       (1'b0)
+    ) u_7seg (
+        .clk            (clk_100),
+        .rst_n          (rst_100_n),
+        .telem_mode     (sw_s[3]),
+        .screen         (SCR_BATTLE),
+        .winner         (WIN_NONE),
+        .round_limit_en (1'b1),
+        .rounds_left    (4'd12),
+        .p1_hp          (3'd4),
+        .p2_hp          (3'd4),
+        .sel_ship       (SHIP_BB),
+        .local_ready    (1'b0),
+        .aim_col        (aim_col),
+        .aim_row        (aim_row),
+        .acl_x          (acl_x),
+        .acl_y          (acl_y),
+        .seg            (seg),
+        .dp             (dp),
+        .an             (an)
+    );
 
     assign led[7:0]   = last_scancode;
     assign led[8]     = banner_active;
@@ -210,8 +320,8 @@ module top_io_bench #(
     );
 
     vga_renderer #(
-        .VIEW_MASTER(VIEW_MASTER),
-        .IS_P2      (1'b0)
+        .VIEW_MASTER (VIEW_MASTER),
+        .IS_P2       (1'b0)
     ) u_vga_render (
         .clk_pix        (clk_25),
         .rst_n          (rst_25_n),
@@ -255,6 +365,8 @@ module top_io_bench #(
         .banner_skill   (banner_skill),
         .link_ok_p1     (1'b1),
         .link_ok_p2     (1'b1),
+        .crt_mode       (sw_s[2]),
+        .easter_egg     (sw_s[3]),
         .vga_hs         (vga_hs),
         .vga_vs         (vga_vs),
         .vga_r          (vga_r),

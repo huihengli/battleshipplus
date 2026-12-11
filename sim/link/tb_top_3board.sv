@@ -40,10 +40,15 @@ module tb_top_3board;
     logic s1_ps2_clk = 1'b1, s1_ps2_data = 1'b1;
     logic s2_ps2_clk = 1'b1, s2_ps2_data = 1'b1;
 
-    // Board LEDs & VGA outputs
+    // Board LEDs, 7-seg, Audio, SPI & VGA outputs
     wire [15:0] m_led, s1_led, s2_led;
     wire        m_hs, m_vs, s1_hs, s1_vs, s2_hs, s2_vs;
     wire [3:0]  m_r, m_g, m_b, s1_r, s1_g, s1_b, s2_r, s2_g, s2_b;
+    wire        m_mosi, m_sclk, m_csn, m_aud_pwm, m_aud_sd, m_dp;
+    wire        s1_mosi, s1_sclk, s1_csn, s1_aud_pwm, s1_aud_sd, s1_dp;
+    wire        s2_mosi, s2_sclk, s2_csn, s2_aud_pwm, s2_aud_sd, s2_dp;
+    wire [6:0]  m_seg, s1_seg, s2_seg;
+    wire [7:0]  m_an, s1_an, s2_an;
 
     top_board_master #(
         .INTERBYTE_TO (SIM_IB_TO),
@@ -55,8 +60,23 @@ module tb_top_3board;
     ) u_board_master (
         .clk        (clk_m),
         .rst_n      (rst_n),
+        .sw         (4'b0000),
+        .btn_u      (1'b0),
+        .btn_d      (1'b0),
+        .btn_l      (1'b0),
+        .btn_r      (1'b0),
+        .btn_c      (1'b0),
         .ps2_clk    (m_ps2_clk),
         .ps2_data   (m_ps2_data),
+        .acl_miso   (1'b0),
+        .acl_mosi   (m_mosi),
+        .acl_sclk   (m_sclk),
+        .acl_csn    (m_csn),
+        .aud_pwm    (m_aud_pwm),
+        .aud_sd     (m_aud_sd),
+        .seg        (m_seg),
+        .dp         (m_dp),
+        .an         (m_an),
         .p1_uart_rx (s1_tx),
         .p1_uart_tx (m_p1_tx),
         .p2_uart_tx (m_p2_tx),
@@ -80,8 +100,23 @@ module tb_top_3board;
     ) u_board_p1 (
         .clk      (clk_s1),
         .rst_n    (rst_n),
+        .sw       (4'b0000),
+        .btn_u    (1'b0),
+        .btn_d    (1'b0),
+        .btn_l    (1'b0),
+        .btn_r    (1'b0),
+        .btn_c    (1'b0),
         .ps2_clk  (s1_ps2_clk),
         .ps2_data (s1_ps2_data),
+        .acl_miso (1'b0),
+        .acl_mosi (s1_mosi),
+        .acl_sclk (s1_sclk),
+        .acl_csn  (s1_csn),
+        .aud_pwm  (s1_aud_pwm),
+        .aud_sd   (s1_aud_sd),
+        .seg      (s1_seg),
+        .dp       (s1_dp),
+        .an       (s1_an),
         .uart_tx  (s1_tx),
         .uart_rx  (m_p1_tx),
         .led      (s1_led),
@@ -103,8 +138,23 @@ module tb_top_3board;
     ) u_board_p2 (
         .clk      (clk_s2),
         .rst_n    (rst_n),
+        .sw       (4'b0000),
+        .btn_u    (1'b0),
+        .btn_d    (1'b0),
+        .btn_l    (1'b0),
+        .btn_r    (1'b0),
+        .btn_c    (1'b0),
         .ps2_clk  (s2_ps2_clk),
         .ps2_data (s2_ps2_data),
+        .acl_miso (1'b0),
+        .acl_mosi (s2_mosi),
+        .acl_sclk (s2_sclk),
+        .acl_csn  (s2_csn),
+        .aud_pwm  (s2_aud_pwm),
+        .aud_sd   (s2_aud_sd),
+        .seg      (s2_seg),
+        .dp       (s2_dp),
+        .an       (s2_an),
         .uart_tx  (s2_tx),
         .uart_rx  (m_p2_tx),
         .led      (s2_led),
