@@ -6,6 +6,8 @@
 #   bitstreams/GroupO_board1_player1.bit (Board 1: Slave P1, IS_P2=0)
 #   bitstreams/GroupO_board2_player2.bit (Board 2: Slave P2, IS_P2=1)
 
+catch {close_project}
+
 set script_dir [file dirname [file normalize [info script]]]
 set root       [file dirname $script_dir]
 set part       "xc7a100tcsg324-1"
@@ -114,4 +116,5 @@ foreach legacy {master.bit slave_p1.bit slave_p2.bit} {
 }
 
 puts "ALL_3_BITSTREAMS_BUILT"
-exit
+# Note: no 'exit' here so Vivado GUI stays open after Tools -> Run Tcl Script...
+# (In 'vivado -mode batch', Vivado exits automatically at the end of the script.)

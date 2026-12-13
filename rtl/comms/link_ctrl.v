@@ -41,6 +41,7 @@ module link_ctrl #(
 
     localparam [7:0] SYNC_BYTE = 8'hA5;
     localparam [7:0] OP_ACK = 8'h01;
+    localparam [7:0] OP_RESYNC_REQ = 8'h02;
     localparam [7:0] OP_SYNC_STATE = 8'h20;
 
     // rx parser states
@@ -106,6 +107,7 @@ module link_ctrl #(
     reg [25:0] link_cnt;
 
     wire phy_game_done;
+    wire link_lost_pulse = link_ok && !rx_pkt_good && (link_cnt == LINK_TO - 1);
 
     assign pkt_tx_busy = (tx_state != TX_IDLE);
 
@@ -180,6 +182,11 @@ module link_ctrl #(
             rx_pkt_good <= 1'b0;
             rx_err_pulse <= 1'b0;
 
+            // clear duplicate-sequence memory on link timeout so a rebooted peer is never dropped
+            if (link_lost_pulse) begin
+                rx_seq_init <= 1'b0;
+            end
+
             if (rx_frame_err) begin
                 // bad stop bit from uart_rx, abort current frame
                 rx_state <= RX_WAIT_SYNC;
@@ -236,11 +243,11 @@ module link_ctrl #(
                                         pkt_rx_pay <= rx_pay_buf;
                                     end
                                     else begin
-                                        // reliable packet: always send ack back, but only forward if seq is new
+                                        // reliable packet: always send ack back; forward if seq is new or RESYNC_REQ (idempotent, survives fast peer reboot)
                                         rx_need_ack <= 1'b1;
                                         rx_ack_seq <= rx_seq_buf;
 
-                                        if (!rx_seq_init || (rx_seq_buf != last_rx_seq)) begin
+                                        if (!rx_seq_init || (rx_seq_buf != last_rx_seq) || (rx_op_buf == OP_RESYNC_REQ)) begin
                                             rx_seq_init <= 1'b1;
                                             last_rx_seq <= rx_seq_buf;
                                             pkt_rx_valid <= 1'b1;

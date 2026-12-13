@@ -105,6 +105,7 @@ module tb_master_game;
     int p1_own_ship_cnt = 0, p1_enemy_ship_cnt = 0;
     int p2_own_ship_cnt = 0, p2_enemy_ship_cnt = 0;
     int p1_sonar_cnt = 0, p2_sonar_cnt = 0;
+    int p1_marks_cnt = 0;
     logic [1:0] last_p1_shot_res, last_p2_shot_res;
     logic [39:0] last_p1_sonar_pay, last_p2_sonar_pay;
     logic [39:0] last_p1_sync_pay;
@@ -138,6 +139,8 @@ module tb_master_game;
                 end else if (link_p1_tx_op == OP_SONAR_SYNC) begin
                     p1_sonar_cnt = p1_sonar_cnt + 1;
                     last_p1_sonar_pay <= link_p1_tx_pay;
+                end else if (link_p1_tx_op == OP_MARKS_SYNC) begin
+                    p1_marks_cnt = p1_marks_cnt + 1;
                 end else if (link_p1_tx_op == OP_SYNC_STATE) begin
                     last_p1_sync_pay <= link_p1_tx_pay;
                 end
@@ -394,6 +397,16 @@ module tb_master_game;
             err_cnt++;
         end
 
+        // regression check: P1 re-fires at already-damaged P2 PB seg 0 (8,5) -> preserves MARK_HIT & SHOT_HIT, no extra damage
+        send_p1(OP_ACT_FIRE, `PACK_ACT_FIRE(4'd8, 3'd5));
+        if (last_p1_shot_res !== SHOT_HIT || p2_hp !== 3'd6 ||
+            shot_marks[(5 * 14 + 8) * 2 +: 2] !== MARK_HIT) begin
+            $error("T2 re-fire damaged tile failed: res=%0d hp=%0d mark=%0d",
+                   last_p1_shot_res, p2_hp, shot_marks[(5 * 14 + 8) * 2 +: 2]);
+            err_cnt++;
+        end
+        send_p2(OP_ACT_FIRE, `PACK_ACT_FIRE(4'd0, 3'd5)); // advance turn back to P1
+
         // moves 5 & 6: both slots full so charging should stay paused
         saved_slot0 = slot0;
         saved_slot1 = slot1;
@@ -544,16 +557,17 @@ module tb_master_game;
             err_cnt++;
         end
 
-        // T4: RESYNC_REQ with active sonar and sunk P2 PB -> 3 own + 1 sunk enemy + 1 sonar
+        // T4: RESYNC_REQ with active sonar and sunk P2 PB -> 3 own + 1 sunk enemy + 1 sonar + 8 marks rows
         prev_p1_own = p1_own_ship_cnt;
         prev_p1_enemy = p1_enemy_ship_cnt;
         prev_p1_snr = p1_sonar_cnt;
+        p1_marks_cnt = 0;
         send_p1(OP_RESYNC_REQ, 40'd0);
-        repeat (40) @(posedge clk);
+        repeat (80) @(posedge clk);
         if ((p1_own_ship_cnt - prev_p1_own) != 3 || (p1_enemy_ship_cnt - prev_p1_enemy) != 1 ||
-            (p1_sonar_cnt - prev_p1_snr) != 1) begin
-            $error("T4 RESYNC_REQ burst wrong: own=%0d enemy=%0d snr=%0d",
-                   p1_own_ship_cnt - prev_p1_own, p1_enemy_ship_cnt - prev_p1_enemy, p1_sonar_cnt - prev_p1_snr);
+            (p1_sonar_cnt - prev_p1_snr) != 1 || p1_marks_cnt != 8) begin
+            $error("T4 RESYNC_REQ burst wrong: own=%0d enemy=%0d snr=%0d marks=%0d",
+                   p1_own_ship_cnt - prev_p1_own, p1_enemy_ship_cnt - prev_p1_enemy, p1_sonar_cnt - prev_p1_snr, p1_marks_cnt);
             err_cnt++;
         end
 

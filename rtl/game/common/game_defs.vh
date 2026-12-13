@@ -87,6 +87,7 @@ localparam [7:0] OP_SYNC_STATE = 8'h20;
 localparam [7:0] OP_SHOT_RES = 8'h21;
 localparam [7:0] OP_SHIP_SYNC = 8'h22;
 localparam [7:0] OP_SONAR_SYNC = 8'h23;
+localparam [7:0] OP_MARKS_SYNC = 8'h24;
 
 // 40-bit payload packing and unpacking macros
 // wire layout: pkt_pay = {PAY4[39:32], PAY3[31:24], PAY2[23:16], PAY1[15:8], PAY0[7:0]}
@@ -159,3 +160,9 @@ localparam [7:0] OP_SONAR_SYNC = 8'h23;
 `define SONAR_COL(pay) (pay[6:3])
 `define SONAR_ROW(pay) (pay[2:0])
 `define SONAR_DETECTED(pay) (pay[15])
+
+// MARKS_SYNC (0x24): master -> slave (1 grid row = 14 tiles x 2 bits = 28 bits)
+`define PACK_MARKS_SYNC(row, row_marks) \
+    {9'd0, (row), (row_marks)}
+`define MARKS_ROW(pay) (pay[30:28])
+`define MARKS_DATA(pay) (pay[27:0])

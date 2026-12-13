@@ -62,6 +62,11 @@ module slave_view #(
     input wire [2:0] rx_sonar_row,
     input wire rx_sonar_det,
 
+    // decoded MARKS_SYNC inputs from slave_bridge
+    input wire rx_marks_valid,
+    input wire [2:0] rx_marks_row,
+    input wire [27:0] rx_marks_data,
+
     // own 3 ships (packed 12 bits each: {col[3:0], row[2:0], dir[1:0], hit_mask[2:0]})
     output wire [35:0] own_ships_flat,
     output wire [2:0] own_ships_alive,
@@ -295,6 +300,11 @@ module slave_view #(
                 sonar_col <= rx_sonar_col;
                 sonar_row <= rx_sonar_row;
                 sonar_det <= rx_sonar_det;
+            end
+
+            // MARKS_SYNC row restore from master (during RESYNC_REQ burst)
+            if (rx_marks_valid) begin
+                shot_marks[rx_marks_row * 28 +: 28] <= rx_marks_data;
             end
 
             // SYNC_STATE from master

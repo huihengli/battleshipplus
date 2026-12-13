@@ -447,7 +447,7 @@ module vga_renderer #(
 
     wire on_ship_tag_seg = tile_has_ship &&
                            ((tile_ship_idx == SHIP_BB) ? (tile_ship_seg == 2'd1) : (tile_ship_seg == 2'd0));
-    wire in_ship_tag_box = on_ship_tag_seg && (cur_mark != MARK_HIT) &&
+    wire in_ship_tag_box = on_ship_tag_seg && (!tile_ship_seg_dmg) &&
                            (loc_x >= 5'd7) && (loc_x <= 5'd24) && (loc_y >= 5'd10) && (loc_y <= 5'd21);
     wire bd_ship_tag_box = in_ship_tag_box &&
                            ((loc_x == 5'd7) || (loc_x == 5'd24) || (loc_y == 5'd10) || (loc_y == 5'd21));
@@ -810,7 +810,7 @@ module vga_renderer #(
 
                 if ((cur_mark == MARK_MISS) && miss_dot) begin
                     rgb_comb = COL_MARK_MISS;
-                end else if ((cur_mark == MARK_HIT) && hit_cross) begin
+                end else if ((cur_mark == MARK_HIT) && hit_cross && !(tile_has_ship && !tile_ship_seg_dmg)) begin
                     rgb_comb = COL_MARK_HIT;
                 end
 

@@ -119,6 +119,10 @@ module slave_core #(
     wire [2:0] rx_sonar_row;
     wire rx_sonar_det;
 
+    wire rx_marks_valid;
+    wire [2:0] rx_marks_row;
+    wire [27:0] rx_marks_data;
+
     wire local_ship_we;
     wire [1:0] local_ship_widx;
     wire [3:0] local_ship_wcol;
@@ -189,7 +193,10 @@ module slave_core #(
         .rx_sonar_en(rx_sonar_en),
         .rx_sonar_col(rx_sonar_col),
         .rx_sonar_row(rx_sonar_row),
-        .rx_sonar_det(rx_sonar_det)
+        .rx_sonar_det(rx_sonar_det),
+        .rx_marks_valid(rx_marks_valid),
+        .rx_marks_row(rx_marks_row),
+        .rx_marks_data(rx_marks_data)
     );
 
     slave_view #(
@@ -239,6 +246,9 @@ module slave_core #(
         .rx_sonar_col(rx_sonar_col),
         .rx_sonar_row(rx_sonar_row),
         .rx_sonar_det(rx_sonar_det),
+        .rx_marks_valid(rx_marks_valid),
+        .rx_marks_row(rx_marks_row),
+        .rx_marks_data(rx_marks_data),
         .own_ships_flat(own_ships_flat),
         .own_ships_alive(own_ships_alive),
         .own_ships_hp_flat(own_ships_hp_flat_unused),

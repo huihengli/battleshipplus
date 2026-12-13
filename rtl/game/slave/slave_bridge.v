@@ -73,7 +73,12 @@ module slave_bridge #(
     output reg rx_sonar_en,
     output reg [3:0] rx_sonar_col,
     output reg [2:0] rx_sonar_row,
-    output reg rx_sonar_det
+    output reg rx_sonar_det,
+
+    // decoded rx outputs: MARKS_SYNC (0x24)
+    output reg rx_marks_valid,
+    output reg [2:0] rx_marks_row,
+    output reg [27:0] rx_marks_data
 );
 
     `include "game_defs.vh"
@@ -218,12 +223,17 @@ module slave_bridge #(
             rx_sonar_col <= 4'd0;
             rx_sonar_row <= 3'd0;
             rx_sonar_det <= 1'b0;
+
+            rx_marks_valid <= 1'b0;
+            rx_marks_row <= 3'd0;
+            rx_marks_data <= 28'd0;
         end else begin
             // default 1-cycle decode strobes low
             rx_sync_valid <= 1'b0;
             rx_shot_valid <= 1'b0;
             rx_ship_valid <= 1'b0;
             rx_sonar_valid <= 1'b0;
+            rx_marks_valid <= 1'b0;
 
             if (link_rx_valid) begin
                 case (link_rx_op)
@@ -275,6 +285,12 @@ module slave_bridge #(
                         rx_sonar_col <= `SONAR_COL(link_rx_pay);
                         rx_sonar_row <= `SONAR_ROW(link_rx_pay);
                         rx_sonar_det <= `SONAR_DETECTED(link_rx_pay);
+                    end
+
+                    OP_MARKS_SYNC: begin
+                        rx_marks_valid <= 1'b1;
+                        rx_marks_row <= `MARKS_ROW(link_rx_pay);
+                        rx_marks_data <= `MARKS_DATA(link_rx_pay);
                     end
 
                     default: ;

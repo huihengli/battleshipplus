@@ -202,6 +202,7 @@ module audio_sfx #(
 
     wire raw_wave = use_noise ? (tone_sq ^ noise_lfsr[0]) : tone_sq;
     assign aud_sd = audio_en;
-    assign aud_pwm = (audio_en && (active_id != ID_NONE)) ? raw_wave : 1'b0;
+    // open-drain drive (1'bz / 1'b0) for nexys 4 ddr mono audio filter
+    assign aud_pwm = (audio_en && (active_id != ID_NONE) && raw_wave) ? 1'bz : 1'b0;
 
 endmodule

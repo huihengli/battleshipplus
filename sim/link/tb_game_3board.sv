@@ -1300,9 +1300,9 @@ module tb_game_3board;
         end
         wait_all_settled("T5 post-resync burst");
 
-        // shot_marks from the shot during disconnect are not re-broadcast by resync burst,
-        // so check_marks=0; ships, HP, sonar, and HUD must match
-        check_3board_consistency("T5 post-resync lockstep", 0);
+        // RESYNC_REQ now restores all 8 rows of shot_marks via OP_MARKS_SYNC,
+        // so full 3-board consistency including shot_marks (check_marks=1) must hold
+        check_3board_consistency("T5 post-resync lockstep", 1);
         $display("[T5] PASS (Link 1 dropped, inputs frozen, state diverged, auto RESYNC_REQ restored exact lockstep)");
 
         // T6: finish timed (15-round) match to integrity victory and full reveal
@@ -1333,7 +1333,7 @@ module tb_game_3board;
                    s1_enemy_ships_revealed, s2_enemy_ships_revealed);
             err_cnt++;
         end
-        check_3board_consistency("T6 timed VICTORY", 0);
+        check_3board_consistency("T6 timed VICTORY", 1);
 
         // return to MENU
         pulse_m_start();

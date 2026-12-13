@@ -373,6 +373,7 @@ module master_core #(
         .p1_hp(p1_hp),
         .p2_hp(p2_hp),
         .ships_seg_flat(ships_seg_flat),
+        .shot_marks(shot_marks),
         .screen(screen),
         .turn(turn),
         .winner(winner),

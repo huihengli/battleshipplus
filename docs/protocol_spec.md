@@ -132,6 +132,7 @@ fixed 9-byte frame (`777.6 us` on wire at `115.74 kbaud`). unused payload bytes 
 | `0x21` `SHOT_RES` | M -> S | battle | `PAY0`: `{shooter_p2, col[3:0], row[2:0]}`, `PAY1`: `{result[1:0], hit_idx[1:0], new_hp[1:0], 2'b0}` | resolution marker (`0=miss, 1=hit, 2=sunk`) |
 | `0x22` `SHIP_SYNC` | M -> S | all | `PAY0`: `{ship_idx[1:0], is_enemy, dir[1:0], hit_mask[2:0]}`, `PAY1`: `{alive, col[3:0], row[2:0]}` | own ship shove/recovery/damage, or newly sunk enemy ship (`is_enemy=1` only when `alive==0` or `VICTORY`) |
 | `0x23` `SONAR_SYNC` | M -> S | battle | `PAY0`: `{valid, col[3:0], row[2:0]}`, `PAY1`: `{detected, 7'b0}` | per-slave random 2x2 sonar box & 1-bit presence result (expires when `sonar_ttl==0`) |
+| `0x24` `MARKS_SYNC` | M -> S | resync | `PAY[27:0]`: 14 tiles x 2-bit marks, `PAY[30:28]`: `row[2:0]` | restores one full row of the 14x8 `shot_marks` grid during `RESYNC_REQ` recovery |
 
 ### turn sync & disturbance handling
 
@@ -144,7 +145,7 @@ fixed 9-byte frame (`777.6 us` on wire at `115.74 kbaud`). unused payload bytes 
   - heartbeat period (`SYNC_STATE` broadcast): `100 ms` -> `10_000_000` cycles
   - link-lost timeout: `500 ms` -> `50_000_000` cycles
 - timeout / disconnect behavior: if no valid packet arrives for `500 ms`, deassert `link_ok` (`1'b0`), light status LED, pause local inputs cleanly without hanging FSM
-- resync / recovery behavior: once valid traffic resumes, `link_ok` reasserts; slave sends `RESYNC_REQ` (`0x02`) and master replies with `SYNC_STATE` (`0x20`), `SHIP_SYNC` (`0x22`) for each visible ship, and `SONAR_SYNC` (`0x23`) if `sonar_ttl > 0` so both monitors snap back into exact lockstep
+- resync / recovery behavior: once valid traffic resumes, `link_ok` reasserts; slave sends `RESYNC_REQ` (`0x02`) and master replies with `SHIP_SYNC` (`0x22`) for each visible ship, `SONAR_SYNC` (`0x23`) if `sonar_ttl > 0`, 8× `MARKS_SYNC` (`0x24`) rows during battle/victory, and final `SYNC_STATE` (`0x20`) so all 3 monitors snap back into exact lockstep
 
 ### `link_ctrl.v` <-> `rtl/game/` interface
 
@@ -161,7 +162,7 @@ instantiated once on each slave, twice on master (`u_link_p1`, `u_link_p2`).
 | `rx_valid` | IN | 1 | from `uart_rx` |
 | `rx_frame_err` | IN | 1 | from `uart_rx` |
 | `pkt_tx_req` | IN | 1 | 1-cycle strobe to send game packet |
-| `pkt_tx_op` | IN | 8 | opcode (`0x02..0x23`) |
+| `pkt_tx_op` | IN | 8 | opcode (`0x02..0x24`) |
 | `pkt_tx_pay` | IN | 40 | packed `{PAY4, PAY3, PAY2, PAY1, PAY0}` |
 | `pkt_tx_busy` | OUT | 1 | high while transmitting or awaiting ACK |
 | `pkt_rx_valid` | OUT | 1 | 1-cycle pulse on valid, deduplicated packet |

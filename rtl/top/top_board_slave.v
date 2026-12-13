@@ -357,7 +357,7 @@ module top_board_slave #(
     wire sfx_win = (screen == SCR_VICTORY) && (prev_screen != SCR_VICTORY);
     wire sfx_sunk = (screen == SCR_BATTLE) &&
                     (((prev_own_alive & ~own_ships_alive) != 3'd0) ||
-                     ((~prev_en_rev & enemy_ships_revealed) != 3'd0));
+                     ((~prev_en_rev & enemy_ships_revealed & ~enemy_ships_alive) != 3'd0));
     wire sfx_hit = (screen == SCR_BATTLE) && ((p1_hp < prev_p1_hp) || (p2_hp < prev_p2_hp));
     // trigger miss sfx from SHOT_RES packet so misses while frozen still play
     wire sfx_miss = pkt_rx_valid && (pkt_rx_op == OP_SHOT_RES) && (`SHOT_RESULT(pkt_rx_pay) == SHOT_MISS);

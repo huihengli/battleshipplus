@@ -122,6 +122,7 @@ module tb_peripherals;
     reg sfx_hit = 1'b0;
     reg sfx_jam = 1'b0;
     wire aud_pwm, aud_sd;
+    pullup (aud_pwm); // models Nexys 4 DDR open-drain audio filter pull-up
 
     audio_sfx #(.TICK_DIV(10)) u_aud (
         .clk(clk),
@@ -325,7 +326,7 @@ module tb_peripherals;
         if (err_cnt == 0) begin
             $display("PASS: tb_peripherals (0 errors)");
         end else begin
-            $display("FAIL: tb_peripherals (%0d errors)", err_cnt);
+            $fatal(1, "FAIL: tb_peripherals (%0d errors)", err_cnt);
         end
         $finish;
     end
