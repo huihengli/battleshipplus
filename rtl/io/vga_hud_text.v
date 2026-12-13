@@ -1,68 +1,61 @@
 `timescale 1ns / 1ps
 
 // module: vga_hud_text
-// purpose: combinational text character & color mapper for all BattleshipPlus VGA zones
-//          outside the 100 px Info Bar:
-//            - Zone C: Battlefield column headers (A..N) with active aim highlight
-//            - Zone D: Battlefield row headers (1..8) with active aim highlight
-//            - Zone V: Framed Victory overlay text
-//            - Zone M: Framed Main Menu overlay text (Master & Slave variants)
-//            - Zone S: On-ship class tags (BB / CR / PB)
-//            - Zone E: Bottom HUD bar (Master skill cards & charge, Slave placement/banners/aim)
-//          drives the single shared font_5x7 bitmap ROM inside vga_renderer.
+// purpose: combinational text character and colour mapper for vga zones outside the info bar
+// covers grid labels, menu/victory overlays, ship tags, and bottom hud bars
 
 module vga_hud_text #(
     parameter [0:0] VIEW_MASTER = 1'b1,
-    parameter [0:0] IS_P2       = 1'b0
+    parameter [0:0] IS_P2 = 1'b0
 )(
-    input  wire [9:0]  pix_x,
-    input  wire [9:0]  pix_y,
-    input  wire [7:0]  anim_frame,
+    input wire [9:0] pix_x,
+    input wire [9:0] pix_y,
+    input wire [7:0] anim_frame,
 
-    // Decoded grid coordinates & ship-tag helpers
-    input  wire [3:0]  tile_col,
-    input  wire [2:0]  tile_row,
-    input  wire [4:0]  loc_x,
-    input  wire [4:0]  loc_y,
-    input  wire        in_ship_tag_box,
-    input  wire [1:0]  tile_ship_idx,
-    input  wire        tile_ship_alive,
+    // decoded grid coordinates and ship-tag helpers
+    input wire [3:0] tile_col,
+    input wire [2:0] tile_row,
+    input wire [4:0] loc_x,
+    input wire [4:0] loc_y,
+    input wire in_ship_tag_box,
+    input wire [1:0] tile_ship_idx,
+    input wire tile_ship_alive,
 
-    // Active overlay/panel flags
-    input  wire        aim_ui_en,
-    input  wire        show_menu,
-    input  wire        in_menu_card,
-    input  wire        show_vic,
-    input  wire        in_vic_card,
-    input  wire        show_s_place_bar,
-    input  wire        slots_full,
-    input  wire        my_turn_now,
+    // active overlay and panel flags
+    input wire aim_ui_en,
+    input wire show_menu,
+    input wire in_menu_card,
+    input wire show_vic,
+    input wire in_vic_card,
+    input wire show_s_place_bar,
+    input wire slots_full,
+    input wire my_turn_now,
 
-    // VBLANK-snapshotted game state
-    input  wire [1:0]  r_screen,
-    input  wire [1:0]  r_winner,
-    input  wire        r_round_lim_en,
-    input  wire [2:0]  r_p1_hp,
-    input  wire [2:0]  r_p2_hp,
-    input  wire [2:0]  r_slot0,
-    input  wire [2:0]  r_slot1,
-    input  wire        r_charge_cnt,
-    input  wire [1:0]  r_sel_ship,
-    input  wire        r_local_ready,
-    input  wire [3:0]  r_aim_col,
-    input  wire [2:0]  r_aim_row,
-    input  wire        r_banner_active,
-    input  wire [1:0]  r_banner_skill,
-    input  wire        r_link_ok_p1,
-    input  wire        r_link_ok_p2,
-    input  wire        r_easter_egg,
-    input  wire        r_place_err_flash,
+    // vblank-snapshotted game state
+    input wire [1:0] r_screen,
+    input wire [1:0] r_winner,
+    input wire r_round_lim_en,
+    input wire [2:0] r_p1_hp,
+    input wire [2:0] r_p2_hp,
+    input wire [2:0] r_slot0,
+    input wire [2:0] r_slot1,
+    input wire r_charge_cnt,
+    input wire [1:0] r_sel_ship,
+    input wire r_local_ready,
+    input wire [3:0] r_aim_col,
+    input wire [2:0] r_aim_row,
+    input wire r_banner_active,
+    input wire [1:0] r_banner_skill,
+    input wire r_link_ok_p1,
+    input wire r_link_ok_p2,
+    input wire r_easter_egg,
+    input wire r_place_err_flash,
 
-    output reg         txt_en,
-    output reg  [6:0]  txt_char,
-    output reg  [2:0]  txt_row,
-    output reg  [2:0]  txt_col,
-    output reg  [11:0] txt_color
+    output reg txt_en,
+    output reg [6:0] txt_char,
+    output reg [2:0] txt_row,
+    output reg [2:0] txt_col,
+    output reg [11:0] txt_color
 );
 
     `include "game_defs.vh"
@@ -72,22 +65,21 @@ module vga_hud_text #(
     localparam [9:0] GRID_Y0 = 10'd116;
     localparam [9:0] GRID_Y1 = 10'd372;
 
-    localparam [11:0] COL_THEME_M    = 12'h95F;
-    localparam [11:0] COL_THEME_P1   = 12'h3AF;
-    localparam [11:0] COL_THEME_P2   = 12'hF45;
-    localparam [11:0] COL_THEME      = VIEW_MASTER ? COL_THEME_M :
-                                       (IS_P2 ? COL_THEME_P2 : COL_THEME_P1);
+    localparam [11:0] COL_THEME_M = 12'h95F;
+    localparam [11:0] COL_THEME_P1 = 12'h3AF;
+    localparam [11:0] COL_THEME_P2 = 12'hF45;
+    localparam [11:0] COL_THEME = VIEW_MASTER ? COL_THEME_M : (IS_P2 ? COL_THEME_P2 : COL_THEME_P1);
 
-    localparam [11:0] COL_RETICLE    = 12'hFF0;
-    localparam [11:0] COL_SONAR_DET  = 12'h4F4;
-    localparam [11:0] COL_FREEZE     = 12'h4DF;
-    localparam [11:0] COL_WHITE      = 12'hFFF;
-    localparam [11:0] COL_GRAY       = 12'h89A;
-    localparam [11:0] COL_DIM_GRAY   = 12'h567;
-    localparam [11:0] COL_GREEN      = 12'h3E5;
-    localparam [11:0] COL_RED        = 12'hF44;
-    localparam [11:0] COL_AMBER      = 12'hFB3;
-    localparam [11:0] COL_CYAN       = 12'h5DF;
+    localparam [11:0] COL_RETICLE = 12'hFF0;
+    localparam [11:0] COL_SONAR_DET = 12'h4F4;
+    localparam [11:0] COL_FREEZE = 12'h4DF;
+    localparam [11:0] COL_WHITE = 12'hFFF;
+    localparam [11:0] COL_GRAY = 12'h89A;
+    localparam [11:0] COL_DIM_GRAY = 12'h567;
+    localparam [11:0] COL_GREEN = 12'h3E5;
+    localparam [11:0] COL_RED = 12'hF44;
+    localparam [11:0] COL_AMBER = 12'hFB3;
+    localparam [11:0] COL_CYAN = 12'h5DF;
 
     function [6:0] dig_char;
         input [3:0] d;
@@ -131,69 +123,63 @@ module vga_hud_text #(
         input [2:0] sk;
         begin
             case (sk)
-                SKILL_SHOVE:    skill_color = COL_AMBER;
-                SKILL_FREEZE:   skill_color = COL_FREEZE;
+                SKILL_SHOVE: skill_color = COL_AMBER;
+                SKILL_FREEZE: skill_color = COL_FREEZE;
                 SKILL_RECOVERY: skill_color = COL_GREEN;
-                SKILL_SONAR:    skill_color = COL_SONAR_DET;
-                default:        skill_color = COL_DIM_GRAY;
+                SKILL_SONAR: skill_color = COL_SONAR_DET;
+                default: skill_color = COL_DIM_GRAY;
             endcase
         end
     endfunction
 
-    wire [5:0] c16           = pix_x[9:4]; // 0..39 (16 px pitch)
-    wire [6:0] c8            = pix_x[9:3]; // 0..79 ( 8 px pitch)
-    wire [9:0] mt_dx         = pix_x - 10'd200;
-    wire [3:0] mt_ch         = mt_dx[7:4];
-    wire [9:0] m8_dx         = pix_x - 10'd144;
-    wire [5:0] m8_c          = m8_dx[8:3];
-    wire       both_links_ok = r_link_ok_p1 && r_link_ok_p2;
+    wire [5:0] c16 = pix_x[9:4]; // 0..39 (16 px pitch)
+    wire [6:0] c8 = pix_x[9:3]; // 0..79 (8 px pitch)
+    wire [9:0] mt_dx = pix_x - 10'd200;
+    wire [3:0] mt_ch = mt_dx[7:4];
+    wire [9:0] m8_dx = pix_x - 10'd144;
+    wire [5:0] m8_c = m8_dx[8:3];
+    wire both_links_ok = r_link_ok_p1 && r_link_ok_p2;
 
     always @(*) begin
-        txt_char  = 7'd32;
-        txt_row   = 3'd0;
-        txt_col   = 3'd7;
-        txt_en    = 1'b0;
+        txt_char = 7'd32;
+        txt_row = 3'd0;
+        txt_col = 3'd7;
+        txt_en = 1'b0;
         txt_color = COL_WHITE;
 
-        // =====================================================================
-        // Zone C: Column Labels A..N (y = 105..111) with Active Aim Highlight
-        // =====================================================================
+        // zone c: column labels a..n (y = 105..111) with active aim highlight
         if ((pix_y >= 10'd105) && (pix_y < 10'd112) && (pix_x >= GRID_X0) && (pix_x < GRID_X1)) begin
             if ((loc_x >= 5'd13) && (loc_x <= 5'd17)) begin
-                txt_en    = 1'b1;
-                txt_row   = pix_y - 10'd105;
-                txt_col   = loc_x - 5'd13;
-                txt_char  = 7'd65 + {3'd0, tile_col}; // 'A'..'N'
+                txt_en = 1'b1;
+                txt_row = pix_y - 10'd105;
+                txt_col = loc_x - 5'd13;
+                txt_char = 7'd65 + {3'd0, tile_col}; // 'A'..'N'
                 txt_color = (aim_ui_en && (tile_col == r_aim_col)) ? COL_RETICLE :
                             ((tile_col < 4'd7) ? COL_THEME_P1 : COL_THEME_P2);
             end
         end
 
-        // =====================================================================
-        // Zone D: Row Labels 1..8 (left x=76..80 & right x=558..562)
-        // =====================================================================
+        // zone d: row labels 1..8 (left x=76..80 and right x=558..562)
         else if ((pix_y >= GRID_Y0) && (pix_y < GRID_Y1) && (loc_y >= 5'd12) && (loc_y <= 5'd18) &&
                  (((pix_x >= 10'd76) && (pix_x <= 10'd80)) || ((pix_x >= 10'd558) && (pix_x <= 10'd562)))) begin
-            txt_en   = 1'b1;
-            txt_row  = loc_y - 5'd12;
+            txt_en = 1'b1;
+            txt_row = loc_y - 5'd12;
             txt_char = 7'd49 + {4'd0, tile_row}; // '1'..'8'
             if (pix_x <= 10'd80) begin
-                txt_col   = pix_x - 10'd76;
+                txt_col = pix_x - 10'd76;
                 txt_color = (aim_ui_en && (tile_row == r_aim_row)) ? COL_RETICLE : COL_THEME_P1;
             end else begin
-                txt_col   = pix_x - 10'd558;
+                txt_col = pix_x - 10'd558;
                 txt_color = (aim_ui_en && (tile_row == r_aim_row)) ? COL_RETICLE : COL_THEME_P2;
             end
         end
 
-        // =====================================================================
-        // Zone V: Framed VICTORY Ribbon Overlay Text (centered on grid)
-        // =====================================================================
+        // zone v: framed victory overlay text (centred on grid)
         else if (show_vic && in_vic_card) begin
-            // V1: Big 2x Winner Headline (y = 212..225, x = 200..439)
+            // v1: 2x winner headline (y = 212..225, x = 200..439)
             if ((pix_y >= 10'd212) && (pix_y < 10'd226) && (pix_x >= 10'd200) && (pix_x < 10'd440)) begin
                 if ((mt_dx[3:1] >= 3'd1) && (mt_dx[3:1] <= 3'd5)) begin
-                    txt_en  = 1'b1;
+                    txt_en = 1'b1;
                     txt_row = (pix_y - 10'd212) >> 1;
                     txt_col = mt_dx[3:1] - 3'd1;
                     if (r_winner == WIN_DRAW) begin
@@ -216,12 +202,12 @@ module vga_hud_text #(
                     end
                 end
             end
-            // V2: Final HP Summary Line (1x, y = 250..256)
+            // v2: final hp summary line (1x, y = 250..256)
             else if ((pix_y >= 10'd250) && (pix_y < 10'd257) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
                 if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
-                    txt_en    = 1'b1;
-                    txt_row   = pix_y - 10'd250;
-                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_en = 1'b1;
+                    txt_row = pix_y - 10'd250;
+                    txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = (m8_c >= 6'd20 && m8_c <= 6'd25) ? COL_THEME_P1 :
                                 ((m8_c >= 6'd28 && m8_c <= 6'd33) ? COL_THEME_P2 : COL_WHITE);
                     case (m8_c)
@@ -236,12 +222,12 @@ module vga_hud_text #(
                     endcase
                 end
             end
-            // V3: Return-to-Menu Prompt (1x, y = 270..276)
+            // v3: return-to-menu prompt (1x, y = 270..276)
             else if ((pix_y >= 10'd270) && (pix_y < 10'd277) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
                 if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
-                    txt_en    = 1'b1;
-                    txt_row   = pix_y - 10'd270;
-                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_en = 1'b1;
+                    txt_row = pix_y - 10'd270;
+                    txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = VIEW_MASTER ? COL_CYAN : COL_GRAY;
                     if (VIEW_MASTER) begin
                         case (m8_c)
@@ -268,16 +254,14 @@ module vga_hud_text #(
             end
         end
 
-        // =====================================================================
-        // Zone M: Framed MENU Overlay Text (inside grid when SCR_MENU)
-        // =====================================================================
+        // zone m: framed menu overlay text (inside grid when SCR_MENU)
         else if (show_menu && in_menu_card) begin
-            // M1: Big 2x Title "BATTLESHIP PLUS" (y = 148..161, x = 200..439)
+            // m1: 2x title "BATTLESHIP PLUS" (y = 148..161, x = 200..439)
             if ((pix_y >= 10'd148) && (pix_y < 10'd162) && (pix_x >= 10'd200) && (pix_x < 10'd440)) begin
                 if ((mt_dx[3:1] >= 3'd1) && (mt_dx[3:1] <= 3'd5)) begin
-                    txt_en    = 1'b1;
-                    txt_row   = (pix_y - 10'd148) >> 1;
-                    txt_col   = mt_dx[3:1] - 3'd1;
+                    txt_en = 1'b1;
+                    txt_row = (pix_y - 10'd148) >> 1;
+                    txt_col = mt_dx[3:1] - 3'd1;
                     txt_color = COL_AMBER;
                     case (mt_ch)
                         4'd0:  txt_char = "B"; 4'd1:  txt_char = "A"; 4'd2:  txt_char = "T";
@@ -291,7 +275,7 @@ module vga_hud_text #(
             // M2: Subtitle line (1x, y = 174..180, x = 144..495)
             else if ((pix_y >= 10'd174) && (pix_y < 10'd181) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
                 if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
-                    txt_en  = 1'b1;
+                    txt_en = 1'b1;
                     txt_row = pix_y - 10'd174;
                     txt_col = m8_dx[2:0] - 3'd1;
                     if (VIEW_MASTER) begin
@@ -333,7 +317,7 @@ module vga_hud_text #(
             // M3 (Master): Mode Row (y = 216..222)
             else if (VIEW_MASTER && (pix_y >= 10'd216) && (pix_y < 10'd223) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
                 if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
-                    txt_en  = 1'b1;
+                    txt_en = 1'b1;
                     txt_row = pix_y - 10'd216;
                     txt_col = m8_dx[2:0] - 3'd1;
                     if (m8_c <= 6'd4) begin
@@ -364,9 +348,9 @@ module vga_hud_text #(
             // M3 (Slave): Live Mode Badge text (y = 222..228)
             else if (!VIEW_MASTER && (pix_y >= 10'd222) && (pix_y < 10'd229) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
                 if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
-                    txt_en    = 1'b1;
-                    txt_row   = pix_y - 10'd222;
-                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_en = 1'b1;
+                    txt_row = pix_y - 10'd222;
+                    txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = COL_WHITE;
                     if (r_round_lim_en) begin
                         case (m8_c)
@@ -388,9 +372,9 @@ module vga_hud_text #(
             // M4 (Master): Link Health Line (y = 248..254)
             else if (VIEW_MASTER && (pix_y >= 10'd248) && (pix_y < 10'd255) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
                 if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
-                    txt_en    = 1'b1;
-                    txt_row   = pix_y - 10'd248;
-                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_en = 1'b1;
+                    txt_row = pix_y - 10'd248;
+                    txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = (m8_c <= 6'd16) ? COL_GRAY :
                                 ((m8_c <= 6'd24) ? (r_link_ok_p1 ? COL_GREEN : COL_RED) :
                                                    (r_link_ok_p2 ? COL_GREEN : COL_RED));
@@ -410,9 +394,9 @@ module vga_hud_text #(
             // M5 (Master): Start Button Text (y = 288..294)
             else if (VIEW_MASTER && (pix_y >= 10'd288) && (pix_y < 10'd295) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
                 if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
-                    txt_en    = 1'b1;
-                    txt_row   = pix_y - 10'd288;
-                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_en = 1'b1;
+                    txt_row = pix_y - 10'd288;
+                    txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = both_links_ok ? COL_WHITE : COL_AMBER;
                     if (both_links_ok) begin
                         case (m8_c)
@@ -436,9 +420,9 @@ module vga_hud_text #(
             // M6 (Master): Hint / Easter Egg line (y = 326..332)
             else if (VIEW_MASTER && (pix_y >= 10'd326) && (pix_y < 10'd333) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
                 if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
-                    txt_en    = 1'b1;
-                    txt_row   = pix_y - 10'd326;
-                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_en = 1'b1;
+                    txt_row = pix_y - 10'd326;
+                    txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = r_easter_egg ? (anim_frame[4] ? COL_AMBER : COL_CYAN) : COL_GRAY;
                     if (r_easter_egg) begin
                         case (m8_c)
@@ -466,9 +450,9 @@ module vga_hud_text #(
             // M4 (Slave): Controls Line 1 (y = 260..266)
             else if (!VIEW_MASTER && (pix_y >= 10'd260) && (pix_y < 10'd267) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
                 if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
-                    txt_en    = 1'b1;
-                    txt_row   = pix_y - 10'd260;
-                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_en = 1'b1;
+                    txt_row = pix_y - 10'd260;
+                    txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = COL_GREEN;
                     case (m8_c)
                         6'd7:  txt_char = "W"; 6'd8:  txt_char = "A"; 6'd9:  txt_char = "S"; 6'd10: txt_char = "D";
@@ -485,9 +469,9 @@ module vga_hud_text #(
             // M5 (Slave): Controls Line 2 (y = 278..284)
             else if (!VIEW_MASTER && (pix_y >= 10'd278) && (pix_y < 10'd285) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
                 if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
-                    txt_en    = 1'b1;
-                    txt_row   = pix_y - 10'd278;
-                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_en = 1'b1;
+                    txt_row = pix_y - 10'd278;
+                    txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = COL_AMBER;
                     case (m8_c)
                         6'd7:  txt_char = "1"; 6'd8:  txt_char = "-"; 6'd9:  txt_char = "3"; 6'd10: txt_char = "/";
@@ -503,9 +487,9 @@ module vga_hud_text #(
             // M6 (Slave): Bottom Status Line (y = 316..322)
             else if (!VIEW_MASTER && (pix_y >= 10'd316) && (pix_y < 10'd323) && (pix_x >= 10'd144) && (pix_x < 10'd496)) begin
                 if ((m8_dx[2:0] >= 3'd1) && (m8_dx[2:0] <= 3'd5)) begin
-                    txt_en    = 1'b1;
-                    txt_row   = pix_y - 10'd316;
-                    txt_col   = m8_dx[2:0] - 3'd1;
+                    txt_en = 1'b1;
+                    txt_row = pix_y - 10'd316;
+                    txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = r_link_ok_p1 ? COL_GRAY : COL_RED;
                     if (r_link_ok_p1) begin
                         case (m8_c)
@@ -530,34 +514,30 @@ module vga_hud_text #(
             end
         end
 
-        // =====================================================================
-        // Zone S: On-Ship Class Labels (BB / CR / PB) on Grid
-        // =====================================================================
+        // zone s: on-ship class labels (bb / cr / pb) on grid
         else if (in_ship_tag_box && (loc_y >= 5'd12) && (loc_y <= 5'd18)) begin
             if ((loc_x >= 5'd10) && (loc_x <= 5'd14)) begin
-                txt_en    = 1'b1;
-                txt_row   = loc_y - 5'd12;
-                txt_col   = loc_x - 5'd10;
-                txt_char  = (tile_ship_idx == SHIP_BB) ? "B" : ((tile_ship_idx == SHIP_CR) ? "C" : "P");
+                txt_en = 1'b1;
+                txt_row = loc_y - 5'd12;
+                txt_col = loc_x - 5'd10;
+                txt_char = (tile_ship_idx == SHIP_BB) ? "B" : ((tile_ship_idx == SHIP_CR) ? "C" : "P");
                 txt_color = tile_ship_alive ? COL_AMBER : COL_GRAY;
             end else if ((loc_x >= 5'd17) && (loc_x <= 5'd21)) begin
-                txt_en    = 1'b1;
-                txt_row   = loc_y - 5'd12;
-                txt_col   = loc_x - 5'd17;
-                txt_char  = (tile_ship_idx == SHIP_CR) ? "R" : "B";
+                txt_en = 1'b1;
+                txt_row = loc_y - 5'd12;
+                txt_col = loc_x - 5'd17;
+                txt_char = (tile_ship_idx == SHIP_CR) ? "R" : "B";
                 txt_color = tile_ship_alive ? COL_AMBER : COL_GRAY;
             end
         end
 
-        // =====================================================================
-        // Zone E: Bottom Bar (y = 372..479)
-        // =====================================================================
+        // zone e: bottom bar (y = 372..479)
         else if (VIEW_MASTER) begin
-            // Master Slot 1 / Slot 2 / Charge Headers (1x, y = 390..396)
+            // master slot 1 / slot 2 / charge headers (1x, y = 390..396)
             if ((pix_y >= 10'd390) && (pix_y < 10'd397) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
-                txt_en    = 1'b1;
-                txt_row   = pix_y - 10'd390;
-                txt_col   = pix_x[2:0] - 3'd1;
+                txt_en = 1'b1;
+                txt_row = pix_y - 10'd390;
+                txt_col = pix_x[2:0] - 3'd1;
                 txt_color = COL_GRAY;
                 if ((c8 >= 7'd5) && (c8 <= 7'd14)) begin
                     case (c8)
@@ -589,20 +569,20 @@ module vga_hud_text #(
             end
             // Master Skill Card Names (2x scale, y = 412..425)
             else if ((pix_y >= 10'd412) && (pix_y < 10'd426) && (pix_x[3:1] >= 3'd1) && (pix_x[3:1] <= 3'd5)) begin
-                txt_en  = 1'b1;
+                txt_en = 1'b1;
                 txt_row = (pix_y - 10'd412) >> 1;
                 txt_col = pix_x[3:1] - 3'd1;
                 if ((c16 >= 6'd3) && (c16 <= 6'd10)) begin
-                    txt_char  = skill_char(r_slot0, c16 - 6'd3);
+                    txt_char = skill_char(r_slot0, c16 - 6'd3);
                     txt_color = skill_color(r_slot0);
                 end else if ((c16 >= 6'd16) && (c16 <= 6'd23)) begin
-                    txt_char  = skill_char(r_slot1, c16 - 6'd16);
+                    txt_char = skill_char(r_slot1, c16 - 6'd16);
                     txt_color = skill_color(r_slot1);
                 end
             end
             // Master Footer Pill + Keybind Legend (1x scale, y = 461..467)
             else if ((pix_y >= 10'd461) && (pix_y < 10'd468) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
-                txt_en  = 1'b1;
+                txt_en = 1'b1;
                 txt_row = pix_y - 10'd461;
                 txt_col = pix_x[2:0] - 3'd1;
                 if ((c8 >= 7'd7) && (c8 <= 7'd19)) begin
@@ -632,7 +612,7 @@ module vga_hud_text #(
         end else begin
             // Slave PLACEMENT Action Button Labels (1x scale, y = 399..405)
             if (show_s_place_bar && (pix_y >= 10'd399) && (pix_y < 10'd406) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
-                txt_en  = 1'b1;
+                txt_en = 1'b1;
                 txt_row = pix_y - 10'd399;
                 txt_col = pix_x[2:0] - 3'd1;
                 if ((c8 >= 7'd8) && (c8 <= 7'd25)) begin
@@ -674,9 +654,9 @@ module vga_hud_text #(
             end
             // Slave Placement Sub-Status Line (1x, y = 431..437)
             else if (show_s_place_bar && (pix_y >= 10'd431) && (pix_y < 10'd438) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
-                txt_en    = 1'b1;
-                txt_row   = pix_y - 10'd431;
-                txt_col   = pix_x[2:0] - 3'd1;
+                txt_en = 1'b1;
+                txt_row = pix_y - 10'd431;
+                txt_col = pix_x[2:0] - 3'd1;
                 if (r_place_err_flash && !r_local_ready) begin
                     txt_color = COL_RED;
                     case (c8)
@@ -720,7 +700,7 @@ module vga_hud_text #(
             // Slave General Event Banner / Turn Status (2x scale, y = 404..417)
             else if (!show_s_place_bar && (pix_y >= 10'd404) && (pix_y < 10'd418) &&
                      (pix_x[3:1] >= 3'd1) && (pix_x[3:1] <= 3'd5)) begin
-                txt_en  = 1'b1;
+                txt_en = 1'b1;
                 txt_row = (pix_y - 10'd404) >> 1;
                 txt_col = pix_x[3:1] - 3'd1;
                 if (!r_link_ok_p1) begin
@@ -821,7 +801,7 @@ module vga_hud_text #(
             end
             // Slave Footer Pill (Aim Coords / Board ID) + Keybind Legend (1x, y = 461..467)
             else if ((pix_y >= 10'd461) && (pix_y < 10'd468) && (pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
-                txt_en  = 1'b1;
+                txt_en = 1'b1;
                 txt_row = pix_y - 10'd461;
                 txt_col = pix_x[2:0] - 3'd1;
                 if ((c8 >= 7'd7) && (c8 <= 7'd19)) begin

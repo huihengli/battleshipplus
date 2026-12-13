@@ -2,51 +2,52 @@
 
 // testbench: tb_uart_rx
 // purpose: tests uart_rx with back-to-back bytes, start-bit glitches,
-//          framing error recovery, and mid-frame reset.
+// framing error recovery, and mid-frame reset
+
 module tb_uart_rx;
 
-    localparam int BIT_NS  = 8640; // 864 clks * 10 ns
-    localparam int TICK_NS = 540;  // 54 clks * 10 ns
+    localparam int BIT_NS = 8640; // 864 clks * 10 ns
+    localparam int TICK_NS = 540; // 54 clks * 10 ns
 
-    logic       clk = 1'b0;
-    logic       rst_n;
-    logic       rx_tick;
-    logic       tx_tick;
-    logic       rx_pin;
-    logic       rx_sync;
+    logic clk = 1'b0;
+    logic rst_n;
+    logic rx_tick;
+    logic tx_tick;
+    logic rx_pin;
+    logic rx_sync;
     logic [7:0] rx_data;
-    logic       rx_valid;
-    logic       rx_frame_err;
+    logic rx_valid;
+    logic rx_frame_err;
 
     int err_cnt = 0;
     int valid_cnt = 0;
-    int ferr_cnt  = 0;
+    int ferr_cnt = 0;
     logic [7:0] last_byte;
 
     always #5 clk = ~clk;
 
     baud_gen u_baud (
-        .clk     (clk),
-        .rst_n   (rst_n),
-        .rx_tick (rx_tick),
-        .tx_tick (tx_tick)
+        .clk(clk),
+        .rst_n(rst_n),
+        .rx_tick(rx_tick),
+        .tx_tick(tx_tick)
     );
 
     sync_2ff u_sync (
-        .clk      (clk),
-        .rst_n    (rst_n),
-        .async_in (rx_pin),
-        .sync_out (rx_sync)
+        .clk(clk),
+        .rst_n(rst_n),
+        .async_in(rx_pin),
+        .sync_out(rx_sync)
     );
 
     uart_rx dut (
-        .clk          (clk),
-        .rst_n        (rst_n),
-        .rx_tick      (rx_tick),
-        .rx_sync      (rx_sync),
-        .rx_data      (rx_data),
-        .rx_valid     (rx_valid),
-        .rx_frame_err (rx_frame_err)
+        .clk(clk),
+        .rst_n(rst_n),
+        .rx_tick(rx_tick),
+        .rx_sync(rx_sync),
+        .rx_data(rx_data),
+        .rx_valid(rx_valid),
+        .rx_frame_err(rx_frame_err)
     );
 
     always @(posedge clk) begin
@@ -59,11 +60,12 @@ module tb_uart_rx;
         end
     end
 
-    task automatic drive_frame(input logic [7:0] b, input logic stop_bit);
+    task drive_frame(input logic [7:0] b, input logic stop_bit);
+        int i;
         begin
-            rx_pin = 1'b0; // start
+            rx_pin = 1'b0; // start bit
             #(BIT_NS);
-            for (int i = 0; i < 8; i++) begin
+            for (i = 0; i < 8; i++) begin
                 rx_pin = b[i];
                 #(BIT_NS);
             end
@@ -73,14 +75,14 @@ module tb_uart_rx;
     endtask
 
     initial begin
-        rst_n  = 1'b0;
+        rst_n = 1'b0;
         rx_pin = 1'b1;
 
         repeat (10) @(posedge clk);
         rst_n = 1'b1;
         #(BIT_NS);
 
-        // 1. normal & back-to-back bytes
+        // normal and back-to-back bytes
         drive_frame(8'hA5, 1'b1);
         if (valid_cnt != 1 || last_byte !== 8'hA5) begin
             $error("expected 0xA5, got 0x%02h (valid_cnt=%0d)", last_byte, valid_cnt);
@@ -99,7 +101,7 @@ module tb_uart_rx;
             err_cnt++;
         end
 
-        // 2. start-bit glitch (< 7 rx ticks) should be rejected
+        // start-bit glitch (< 7 rx ticks) should be rejected
         #(BIT_NS);
         rx_pin = 1'b0;
         #(TICK_NS * 3);
@@ -117,7 +119,7 @@ module tb_uart_rx;
             err_cnt++;
         end
 
-        // 3. bad stop bit + held low line break
+        // bad stop bit + held low line break
         drive_frame(8'h3C, 1'b0);
         #(BIT_NS * 2); // keep line low as break
         rx_pin = 1'b1;
@@ -134,13 +136,13 @@ module tb_uart_rx;
             err_cnt++;
         end
 
-        // 4. mid-frame reset
+        // mid-frame reset
         rx_pin = 1'b0;
         #(BIT_NS * 3);
-        rst_n  = 1'b0;
+        rst_n = 1'b0;
         rx_pin = 1'b1;
         repeat (10) @(posedge clk);
-        rst_n  = 1'b1;
+        rst_n = 1'b1;
         #(BIT_NS);
 
         drive_frame(8'h7E, 1'b1);
@@ -149,10 +151,11 @@ module tb_uart_rx;
             err_cnt++;
         end
 
-        if (err_cnt == 0)
+        if (err_cnt == 0) begin
             $display("PASS: tb_uart_rx");
-        else
+        end else begin
             $fatal(1, "FAIL: tb_uart_rx (%0d errors)", err_cnt);
+        end
         $finish;
     end
 

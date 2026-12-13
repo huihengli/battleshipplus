@@ -1,9 +1,9 @@
 `timescale 1ns / 1ps
 
 // module: link_ctrl
-// purpose: layer-2 packet framing over uart_tx/uart_rx.
-//          wraps packets into 9 bytes (0xA5 sync + opcode + seq + 5-byte payload + crc-8),
-//          handles ack/retries, duplicate filtering, inter-byte timeout, and link-lost watchdog.
+// purpose: layer-2 packet framing over uart_tx/uart_rx
+// wraps packets into 9 bytes (0xA5 sync + opcode + seq + 5-byte payload + crc-8),
+// handles ack/retries, duplicate filtering, inter-byte timeout, and link-lost watchdog
 
 module link_ctrl #(
     parameter INTERBYTE_TO = 100_000, // 1 ms at 100 MHz
@@ -11,29 +11,29 @@ module link_ctrl #(
     parameter LINK_TO = 50_000_000, // 500 ms with no valid packet = link lost
     parameter MAX_RETRIES = 3
 )(
-    input  wire        clk,
-    input  wire        rst_n,
+    input wire clk,
+    input wire rst_n,
 
     // layer-1 uart interface
-    output reg         tx_start,
-    output reg  [7:0]  tx_data,
-    input  wire        tx_busy,
-    input  wire [7:0]  rx_data,
-    input  wire        rx_valid,
-    input  wire        rx_frame_err,
+    output reg tx_start,
+    output reg [7:0] tx_data,
+    input wire tx_busy,
+    input wire [7:0] rx_data,
+    input wire rx_valid,
+    input wire rx_frame_err,
 
     // layer-3 game interface
-    input  wire        pkt_tx_req,
-    input  wire [7:0]  pkt_tx_op,
-    input  wire [39:0] pkt_tx_pay,
-    output wire        pkt_tx_busy,
+    input wire pkt_tx_req,
+    input wire [7:0] pkt_tx_op,
+    input wire [39:0] pkt_tx_pay,
+    output wire pkt_tx_busy,
 
-    output reg         pkt_rx_valid,
-    output reg  [7:0]  pkt_rx_op,
-    output reg  [39:0] pkt_rx_pay,
+    output reg pkt_rx_valid,
+    output reg [7:0] pkt_rx_op,
+    output reg [39:0] pkt_rx_pay,
 
-    output reg         link_ok, // goes high once we see a good packet
-    output reg  [7:0]  link_err_cnt // saturates at 255
+    output reg link_ok, // goes high once we see a good packet
+    output reg [7:0] link_err_cnt // saturates at 255
 );
 
     // 9-byte frame layout:

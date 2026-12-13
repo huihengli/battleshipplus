@@ -1,32 +1,31 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_vga_timing
-// purpose: verifies exact 640x480 @ 60 Hz VGA raster geometry on vga_timing:
-//          800x525 total raster period, active-LOW HSYNC (96 px) & VSYNC (2 lines),
-//          exact active pixel/line counts, and frame_tick cadence.
+// purpose: checks 640x480 @ 60 Hz VGA timing (800x525 total frame,
+//          active-low hsync/vsync widths and periods, video_active, and frame_tick)
 
 module tb_vga_timing;
 
-    logic       clk_pix = 1'b0;
-    logic       rst_n;
-    wire [9:0]  pix_x;
-    wire [9:0]  pix_y;
-    wire        video_active;
-    wire        frame_tick;
-    wire        hsync;
-    wire        vsync;
+    logic clk_pix = 1'b0;
+    logic rst_n;
+    wire [9:0] pix_x;
+    wire [9:0] pix_y;
+    wire video_active;
+    wire frame_tick;
+    wire hsync;
+    wire vsync;
 
-    always #20 clk_pix = ~clk_pix; // 25.0 MHz (40 ns period)
+    always #20 clk_pix = ~clk_pix; // 25 MHz pixel clock (40 ns period)
 
     vga_timing dut (
-        .clk_pix      (clk_pix),
-        .rst_n        (rst_n),
-        .pix_x        (pix_x),
-        .pix_y        (pix_y),
-        .video_active (video_active),
-        .frame_tick   (frame_tick),
-        .hsync        (hsync),
-        .vsync        (vsync)
+        .clk_pix(clk_pix),
+        .rst_n(rst_n),
+        .pix_x(pix_x),
+        .pix_y(pix_y),
+        .video_active(video_active),
+        .frame_tick(frame_tick),
+        .hsync(hsync),
+        .vsync(vsync)
     );
 
     int err_cnt = 0;
@@ -44,18 +43,23 @@ module tb_vga_timing;
         rst_n = 1'b1;
 
         active_px_in_frame = 0;
-        hs_low_px = 0; hs_fall_cnt = 0; last_hs_fall = -1;
-        vs_low_px = 0; vs_fall_cnt = 0; last_vs_fall = -1;
-        ft_cnt    = 0; last_ft     = -1;
-        prev_hs   = 1'b1;
-        prev_vs   = 1'b1;
+        hs_low_px = 0;
+        hs_fall_cnt = 0;
+        last_hs_fall = -1;
+        vs_low_px = 0;
+        vs_fall_cnt = 0;
+        last_vs_fall = -1;
+        ft_cnt = 0;
+        last_ft = -1;
+        prev_hs = 1'b1;
+        prev_vs = 1'b1;
 
-        // Run slightly over 2 complete frames (2 * 800 * 525 = 840,000 pixels)
+        // run just over 2 full frames (2 * 800 * 525 = 840,000 cycles)
         for (cyc = 0; cyc < 850_000; cyc++) begin
             @(posedge clk_pix);
             #1;
 
-            // Check coordinate bounds & video_active correctness every cycle
+            // bounds and active region check every pixel
             if (pix_x >= 10'd800 || pix_y >= 10'd525) begin
                 $error("Coordinate out of bounds: (%0d, %0d)", pix_x, pix_y);
                 err_cnt++;
@@ -64,7 +68,8 @@ module tb_vga_timing;
                 $error("video_active mismatch at (%0d, %0d): %b", pix_x, pix_y, video_active);
                 err_cnt++;
             end
-            // Exact sync polarity & position checks
+
+            // sync polarity and timing window checks
             if (hsync !== ~((pix_x >= 10'd656) && (pix_x < 10'd752))) begin
                 $error("HSYNC mismatch at x=%0d: %b", pix_x, hsync);
                 err_cnt++;
@@ -74,7 +79,7 @@ module tb_vga_timing;
                 err_cnt++;
             end
 
-            // Measure HSYNC pulse width and period
+            // check hsync pulse width and line period
             if (!hsync) hs_low_px++;
             if (prev_hs && !hsync) begin
                 hs_fall_cnt++;
@@ -95,7 +100,7 @@ module tb_vga_timing;
                 end
             end
 
-            // Measure VSYNC pulse width and period
+            // check vsync pulse width and frame period
             if (!vsync) vs_low_px++;
             if (prev_vs && !vsync) begin
                 vs_fall_cnt++;
@@ -116,7 +121,7 @@ module tb_vga_timing;
                 end
             end
 
-            // Measure frame_tick period and active pixel count per frame
+            // check frame_tick period and total active pixels per frame
             if (video_active) active_px_in_frame++;
             if (frame_tick) begin
                 ft_cnt++;
@@ -145,7 +150,7 @@ module tb_vga_timing;
         end
 
         if (err_cnt == 0) begin
-            $display("PASS: tb_vga_timing (800x525 raster, 96-px HSYNC, 2-line VSYNC, 640x480 active verified with 0 errors)");
+            $display("PASS: tb_vga_timing (0 errors)");
         end else begin
             $fatal(1, "FAIL: tb_vga_timing (%0d errors)", err_cnt);
         end

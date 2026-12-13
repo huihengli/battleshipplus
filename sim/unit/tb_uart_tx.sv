@@ -1,51 +1,52 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_uart_tx
-// purpose: checks uart_tx reset state, start-bit width alignment,
-//          8-N-1 framing, and ignoring tx_start while busy.
+// purpose: checks uart_tx reset state, start-bit width, 8-N-1 framing,
+// and ignoring tx_start while busy
 
 module tb_uart_tx;
 
     localparam int BIT_CLKS = 864;
 
-    logic       clk = 1'b0;
-    logic       rst_n;
-    logic       rx_tick;
-    logic       tx_tick;
-    logic       tx_start;
+    logic clk = 1'b0;
+    logic rst_n;
+    logic rx_tick;
+    logic tx_tick;
+    logic tx_start;
     logic [7:0] tx_data;
-    logic       tx_busy;
-    logic       tx_done;
-    logic       uart_tx;
+    logic tx_busy;
+    logic tx_done;
+    logic uart_tx;
 
     int err_cnt = 0;
 
     always #5 clk = ~clk;
 
     baud_gen u_baud (
-        .clk     (clk),
-        .rst_n   (rst_n),
-        .rx_tick (rx_tick),
-        .tx_tick (tx_tick)
+        .clk(clk),
+        .rst_n(rst_n),
+        .rx_tick(rx_tick),
+        .tx_tick(tx_tick)
     );
 
     uart_tx dut (
-        .clk      (clk),
-        .rst_n    (rst_n),
-        .tx_tick  (tx_tick),
-        .tx_start (tx_start),
-        .tx_data  (tx_data),
-        .tx_busy  (tx_busy),
-        .tx_done  (tx_done),
-        .uart_tx  (uart_tx)
+        .clk(clk),
+        .rst_n(rst_n),
+        .tx_tick(tx_tick),
+        .tx_start(tx_start),
+        .tx_data(tx_data),
+        .tx_busy(tx_busy),
+        .tx_done(tx_done),
+        .uart_tx(uart_tx)
     );
 
-    task automatic send_and_check(input logic [7:0] exp_byte, input bit check_start_width);
+    task send_and_check(input logic [7:0] exp_byte, input bit check_start_width);
         logic [7:0] got_byte;
         int start_clks;
+        int i;
         begin
             @(posedge clk);
-            tx_data  <= exp_byte;
+            tx_data <= exp_byte;
             tx_start <= 1'b1;
             @(posedge clk);
             tx_start <= 1'b0;
@@ -54,7 +55,7 @@ module tb_uart_tx;
             @(negedge uart_tx);
 
             if (check_start_width) begin
-                // only valid when bit 0 is 1; #1 samples post-NBA deterministically across simulators
+                // only valid when bit 0 is 1; #1 samples after NBA updates
                 start_clks = 0;
                 while (uart_tx == 1'b0) begin
                     @(posedge clk);
@@ -65,19 +66,21 @@ module tb_uart_tx;
                     $error("start bit width wrong: got %0d clks, exp %0d", start_clks, BIT_CLKS);
                     err_cnt++;
                 end
-                // move to mid-bit 0 after edge
+                // move to mid-bit 0 after rising edge
                 repeat (BIT_CLKS / 2) @(posedge clk);
             end else begin
-                // step to center of bit 0
+                // step to centre of bit 0
                 repeat (BIT_CLKS + (BIT_CLKS / 2)) @(posedge clk);
             end
 
-            for (int i = 0; i < 8; i++) begin
+            for (i = 0; i < 8; i++) begin
                 got_byte[i] = uart_tx;
-                if (i < 7) repeat (BIT_CLKS) @(posedge clk);
+                if (i < 7) begin
+                    repeat (BIT_CLKS) @(posedge clk);
+                end
             end
 
-            // check stop bit at center
+            // check stop bit at centre
             repeat (BIT_CLKS) @(posedge clk);
             if (uart_tx !== 1'b1) begin
                 $error("stop bit not HIGH for byte 0x%02h", exp_byte);
@@ -100,9 +103,9 @@ module tb_uart_tx;
     endtask
 
     initial begin
-        rst_n    = 1'b0;
+        rst_n = 1'b0;
         tx_start = 1'b0;
-        tx_data  = 8'h00;
+        tx_data = 8'h00;
 
         repeat (10) @(posedge clk);
         if (uart_tx !== 1'b1 || tx_busy !== 1'b0) begin
@@ -120,22 +123,23 @@ module tb_uart_tx;
 
         // check tx_start ignored while busy
         @(posedge clk);
-        tx_data  <= 8'h3C;
+        tx_data <= 8'h3C;
         tx_start <= 1'b1;
         @(posedge clk);
         tx_start <= 1'b0;
         repeat (50) @(posedge clk);
-        tx_data  <= 8'hEE;
+        tx_data <= 8'hEE;
         tx_start <= 1'b1;
         @(posedge clk);
         tx_start <= 1'b0;
         wait (tx_done == 1'b1);
         repeat (20) @(posedge clk);
 
-        if (err_cnt == 0)
+        if (err_cnt == 0) begin
             $display("PASS: tb_uart_tx");
-        else
+        end else begin
             $fatal(1, "FAIL: tb_uart_tx (%0d errors)", err_cnt);
+        end
         $finish;
     end
 

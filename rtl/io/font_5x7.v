@@ -1,14 +1,14 @@
 `timescale 1ns / 1ps
 
 // module: font_5x7
-// purpose: compact combinational 5x7 bitmap font ROM for BattleshipPlus VGA HUD & banners.
-//          supports uppercase A-Z, digits 0-9, and basic HUD punctuation (: / - ! | [ ] ( ) + < > .).
+// purpose: combinational 5x7 bitmap font rom for vga hud and banners
+// supports uppercase a-z, digits 0-9, and basic hud punctuation
 
 module font_5x7 (
-    input  wire [6:0] ascii, // 7-bit ASCII code
-    input  wire [2:0] row,   // 0..6 (top to bottom)
-    input  wire [2:0] col,   // 0..4 (left to right)
-    output wire       pixel  // 1 = foreground pixel
+    input wire [6:0] ascii, // 7-bit ascii code
+    input wire [2:0] row, // 0..6 (top to bottom)
+    input wire [2:0] col, // 0..4 (left to right)
+    output wire pixel // 1 = foreground pixel
 );
 
     reg [4:0] row_bits;
@@ -16,7 +16,7 @@ module font_5x7 (
     always @(*) begin
         row_bits = 5'b00000;
         case (ascii)
-            // Digits 0-9
+            // digits 0-9
             7'd48: case (row) // '0'
                 3'd0: row_bits = 5'b01110;
                 3'd1: row_bits = 5'b10001;
@@ -118,7 +118,7 @@ module font_5x7 (
                 default: row_bits = 5'b00000;
             endcase
 
-            // Uppercase A-Z
+            // uppercase a-z
             7'd65: case (row) // 'A'
                 3'd0: row_bits = 5'b01110;
                 3'd1: row_bits = 5'b10001;
@@ -380,7 +380,7 @@ module font_5x7 (
                 default: row_bits = 5'b00000;
             endcase
 
-            // Punctuation
+            // punctuation
             7'd33: case (row) // '!'
                 3'd0: row_bits = 5'b00100;
                 3'd1: row_bits = 5'b00100;
@@ -488,7 +488,7 @@ module font_5x7 (
                 3'd6: row_bits = 5'b00100;
                 default: row_bits = 5'b00000;
             endcase
-            default: row_bits = 5'b00000; // Space / unknown
+            default: row_bits = 5'b00000; // space or unknown
         endcase
     end
 

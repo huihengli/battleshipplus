@@ -2,39 +2,39 @@
 
 // module: ship_geom
 // purpose: combinational ship footprint expander, half-board bounds checker,
-//          and single-tile hit / segment-index resolver.
+// and single-tile hit / segment-index resolver
 
 module ship_geom (
-    input  wire       owner_p2, // 0 = P1 half (cols 0..6), 1 = P2 half (cols 7..13)
-    input  wire [1:0] ship_idx, // 0 = BB (len 3), 1 = CR (len 2), 2 = PB (len 2)
-    input  wire [3:0] bow_col,  // 0..13
-    input  wire [2:0] bow_row,  // 0..7
-    input  wire [1:0] dir,      // 0 = E, 1 = S, 2 = W, 3 = N
+    input wire owner_p2, // 0 = p1 half (cols 0..6), 1 = p2 half (cols 7..13)
+    input wire [1:0] ship_idx, // 0 = bb (len 3), 1 = cr (len 2), 2 = pb (len 2)
+    input wire [3:0] bow_col, // 0..13
+    input wire [2:0] bow_row, // 0..7
+    input wire [1:0] dir, // 0 = E, 1 = S, 2 = W, 3 = N
 
-    // optional tile query (for shot resolution, sonar scan, or VGA rendering)
-    input  wire [3:0] qry_col,
-    input  wire [2:0] qry_row,
+    // optional tile query (for shot resolution, sonar scan, or vga rendering)
+    input wire [3:0] qry_col,
+    input wire [2:0] qry_row,
 
-    output reg  [1:0] ship_len,
-    output reg        seg2_en,  // 1 for length-3 BB, 0 for length-2 CR/PB
+    output reg [1:0] ship_len,
+    output reg seg2_en, // 1 for length-3 bb, 0 for length-2 cr/pb
     output wire [3:0] c0,
     output wire [2:0] r0,
     output wire [3:0] c1,
     output wire [2:0] r1,
     output wire [3:0] c2,
     output wire [2:0] r2,
-    output wire       in_bounds,
-    output reg        qry_hit,
-    output reg  [1:0] qry_seg
+    output wire in_bounds,
+    output reg qry_hit,
+    output reg [1:0] qry_seg
 );
 
     `include "game_defs.vh"
 
-    // signed coordinates avoid unsigned wraparound when expanding W or N
+    // signed coords avoid unsigned wraparound when expanding west or north
     reg signed [4:0] sc0, sc1, sc2;
     reg signed [3:0] sr0, sr1, sr2;
 
-    wire signed [4:0] col_min = owner_p2 ? 5'sd7  : 5'sd0;
+    wire signed [4:0] col_min = owner_p2 ? 5'sd7 : 5'sd0;
     wire signed [4:0] col_max = owner_p2 ? 5'sd13 : 5'sd6;
 
     wire idx_valid = (ship_idx == SHIP_BB) || (ship_idx == SHIP_CR) || (ship_idx == SHIP_PB);
@@ -42,13 +42,13 @@ module ship_geom (
     always @(*) begin
         if (ship_idx == SHIP_BB) begin
             ship_len = 2'd3;
-            seg2_en  = 1'b1;
+            seg2_en = 1'b1;
         end else if ((ship_idx == SHIP_CR) || (ship_idx == SHIP_PB)) begin
             ship_len = 2'd2;
-            seg2_en  = 1'b0;
+            seg2_en = 1'b0;
         end else begin
             ship_len = 2'd0;
-            seg2_en  = 1'b0;
+            seg2_en = 1'b0;
         end
 
         sc0 = {1'b0, bow_col};
