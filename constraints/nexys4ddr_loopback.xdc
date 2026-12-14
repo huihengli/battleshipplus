@@ -1,3 +1,8 @@
+# file:    nexys4ddr_loopback.xdc
+# author:  Kuku Dompreh (5707231)
+# purpose: single-board pmod uart loopback pinout constraints for digilent nexys 4 ddr
+#          (top_loopback_test.v)
+
 ## clock (100 MHz)
 set_property -dict { PACKAGE_PIN E3    IOSTANDARD LVCMOS33 } [get_ports { clk }];
 create_clock -add -name sys_clk_pin -period 10.00 -waveform {0 5} [get_ports { clk }];

@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_ps2_decoder
-// purpose: verifies ps2_rx and ps2_key_decoder across normal/extended keys,
-//          held-key repeat suppression, clock glitches, framing errors, and timeout recovery
+// author:    Huiheng (5697826)
+// purpose:   verifies ps2_rx and ps2_key_decoder across normal/extended keys,
+//            held-key repeat suppression, clock glitches, framing errors, and timeout recovery
 
 module tb_ps2_decoder;
 

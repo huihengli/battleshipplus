@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: clk_gen_vga
-// purpose: artix-7 mmcm producing phase-aligned 100 MHz system and 25 MHz vga clocks
-// also provides synchronised active-low resets for both clock domains
+// module:  clk_gen_vga
+// author:  Kuku Dompreh (5707231), Huiheng (5697826)
+// purpose: artix-7 mmcm producing phase-aligned 100 MHz system and 25 MHz vga clocks;
+//          also provides synchronised active-low resets for both clock domains
 
 module clk_gen_vga (
     input wire clk_in_100m,

@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: vga_renderer
-// purpose: 640x480 @ 60 Hz 12-bit vga compositor for master and slave displays
-// latches game state during vblank and combines info bar, 14x8 grid, overlays, and crt scanlines
+// module:  vga_renderer
+// author:  Huiheng (5697826)
+// purpose: 640x480 @ 60 Hz 12-bit vga compositor for master and slave displays;
+//          latches game state during vblank and combines info bar, 14x8 grid, fog-of-war, overlays, and crt scanlines
 
 module vga_renderer #(
     parameter [0:0] VIEW_MASTER = 1'b1,

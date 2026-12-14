@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: lfsr_prng
-// purpose: 32-bit maximal-length lfsr prng (poly x^32 + x^22 + x^2 + x + 1)
-// includes entropy mixing, zero-lockup guard, and mapped outputs for master skills
+// module:  lfsr_prng
+// author:  Antoine (5588504)
+// purpose: 32-bit maximal-length lfsr prng (poly x^32 + x^22 + x^2 + x + 1);
+//          includes entropy mixing, zero-lockup guard, and mapped outputs for master skills
 
 module lfsr_prng #(
     parameter [31:0] INIT_SEED = 32'hACE1_BEEF

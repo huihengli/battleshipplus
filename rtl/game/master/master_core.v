@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: master_core
-// purpose: top-level wrapper for board 3 (master) layer-3 game logic
-// connects lfsr_prng, master_state, master_skills, master_game_fsm, and master_bridge
+// module:  master_core
+// author:  Antoine (5588504), Huiheng (5697826)
+// purpose: top-level wrapper for board 3 (master) layer-3 game logic;
+//          connects lfsr_prng, master_state, master_skills, master_game_fsm, and master_bridge
 
 module master_core #(
     parameter integer HB_PERIOD = 10_000_000, // 100 ms SYNC_STATE heartbeat

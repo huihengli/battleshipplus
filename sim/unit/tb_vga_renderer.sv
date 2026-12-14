@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_vga_renderer
-// purpose: checks vga_renderer in master and slave P1 modes for blanking,
-// exact tile colours, sonar overlays, fog-of-war, and optional PPM dump
+// author:    Huiheng (5697826)
+// purpose:   checks vga_renderer in master and slave P1 modes for info bar height, blanking,
+//            exact tile colours, sonar overlays, fog-of-war, and optional PPM dump
 
 module tb_vga_renderer;
 

@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_lfsr_prng
-// purpose: checks zero-seed recovery, mix_en lockup guard, hold behaviour,
-// output bounds, and distribution across 4096 cycles
+// author:    Antoine (5588504)
+// purpose:   checks zero-seed recovery, mix_en lockup guard, hold behaviour,
+//            output bounds, and distribution/uniformity across 4096 cycles
 
 module tb_lfsr_prng;
 

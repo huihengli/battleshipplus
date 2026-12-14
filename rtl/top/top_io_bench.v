@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: top_io_bench
-// purpose: standalone single-board nexys 4 ddr bench-test top level
-// tests ps/2, buttons, switches, adxl362 spi, pwm audio, 7-seg, rgb leds, and vga
+// module:  top_io_bench
+// author:  Huiheng (5697826)
+// purpose: standalone single-board nexys 4 ddr bench-test top level;
+//          tests ps/2, buttons, switches, adxl362 spi, pwm audio, 7-seg, rgb leds, and vga
 
 module top_io_bench #(
     parameter [0:0] VIEW_MASTER = 1'b0 // slave battle view by default so aiming reticle shows

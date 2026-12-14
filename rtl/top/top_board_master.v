@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: top_board_master
-// purpose: board 3 (master / referee) top-level integration for nexys 4 ddr
-// wires mmcm clocks, dual uart links, ps/2, buttons, adxl362 spi, audio, 7-seg, and vga
+// module:  top_board_master
+// author:  Kuku Dompreh (5707231), Huiheng (5697826), Antoine (5588504)
+// purpose: board 3 (master / referee) top-level integration for nexys 4 ddr;
+//          wires mmcm clocks, dual uart links, ps/2, buttons, sw[4] 2-board bot, adxl362 spi, audio, 7-seg, and vga
 
 module top_board_master #(
     parameter integer INTERBYTE_TO = 100_000, // 1 ms at 100 MHz

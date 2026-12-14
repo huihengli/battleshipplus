@@ -1,15 +1,10 @@
 `timescale 1ns / 1ps
-//==============================================================================
-// Project      : BattleshipPlus (ES2E3 Digital Systems Design - Group O)
-// Group IDs    : 5707231, 5588504, 5697826
-// File         : rtl/io/adxl362_spi.v
-// Module       : adxl362_spi
-// Target       : Digilent Nexys 4 DDR (xc7a100tcsg324-1)
-// Clock/Reset  : 100 MHz (clk), synchronous active-low reset (rst_n)
-// Description  : SPI Mode-0 master for the on-board ADXL362 3-axis accelerometer.
-//                Configures measurement mode, burst-reads X/Y/Z at 100 Hz, and
-//                emits return-to-center tilt (PCB-aligned) and tap/shake pulses.
-//==============================================================================
+
+// module:  adxl362_spi
+// author:  Kuku Dompreh (5707231), Huiheng (5697826)
+// purpose: spi mode-0 master for the on-board adxl362 3-axis accelerometer;
+//          configures measurement mode, burst-reads x/y/z at 100 Hz, and
+//          emits pcb-aligned one-shot tilt and tap/shake pulses
 
 module adxl362_spi #(
     parameter integer CLK_HALF_DIV = 50, // 100 MHz / (2*50) = 1.0 MHz sclk

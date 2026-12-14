@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: baud_gen
+// module:  baud_gen
+// author:  Kuku Dompreh (5707231)
 // purpose: generates 16x rx oversampling ticks (div 54) and 1x tx ticks (div 864)
-// from the 100 MHz nexys 4 ddr clock
+//          from the 100 MHz nexys 4 ddr clock
 
 module baud_gen #(
     parameter RX_DIV = 54,

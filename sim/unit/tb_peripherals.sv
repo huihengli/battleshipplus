@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_peripherals
-// purpose: checks adxl362_spi, audio_sfx, rgb_status_leds, seven_seg_mux,
-//          and btn_debounce using a simple behavioural SPI slave model
+// author:    Huiheng (5697826), Kuku Dompreh (5707231)
+// purpose:   checks adxl362_spi, audio_sfx, rgb_status_leds, seven_seg_mux,
+//            and btn_debounce using a simple behavioural SPI slave model
 
 module tb_peripherals;
 

@@ -1,6 +1,7 @@
-## Board 3 (Master) constraints for Digilent Nexys 4 DDR
-## Top module: top_board_master.v
-## UART links: JD (Link 1 <-> Board 1 P1), JA (Link 2 <-> Board 2 P2)
+# file:    nexys4ddr_master.xdc
+# author:  Kuku Dompreh (5707231)
+# purpose: board 3 (master) pinout, clock, and dual uart link constraints for digilent nexys 4 ddr
+#          (top_board_master.v; jd = link 1 <-> board 1 p1, ja = link 2 <-> board 2 p2)
 
 ## Clock (100 MHz)
 set_property -dict { PACKAGE_PIN E3    IOSTANDARD LVCMOS33 } [get_ports { clk }];

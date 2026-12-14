@@ -1,9 +1,10 @@
 `timescale 1ns / 1ps
 
-// module: link_ctrl
-// purpose: layer-2 packet framing over uart_tx/uart_rx
-// wraps packets into 9 bytes (0xA5 sync + opcode + seq + 5-byte payload + crc-8),
-// handles ack/retries, duplicate filtering, inter-byte timeout, and link-lost watchdog
+// module:  link_ctrl
+// author:  Kuku Dompreh (5707231)
+// purpose: layer-2 packet framing over uart_tx/uart_rx;
+//          wraps packets into 9 bytes (0xA5 sync + opcode + seq + 5-byte payload + crc-8),
+//          handles ack/retries, duplicate filtering, inter-byte timeout, and link-lost watchdog
 
 module link_ctrl #(
     parameter INTERBYTE_TO = 100_000, // 1 ms at 100 MHz

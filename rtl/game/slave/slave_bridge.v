@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: slave_bridge
-// purpose: packet bridge between slave_game_fsm/slave_view and link_ctrl
-// handles an 8-entry tx fifo, keepalive packets, and 1-cycle rx packet decoding
+// module:  slave_bridge
+// author:  Huiheng (5697826), Kuku Dompreh (5707231)
+// purpose: packet bridge between slave_game_fsm/slave_view and link_ctrl;
+//          handles an 8-entry tx fifo, keepalive packets, and 1-cycle rx packet decoding
 
 module slave_bridge #(
     parameter integer KA_PERIOD = 20_000_000 // 200 ms keepalive at 100 MHz (0 = disabled)

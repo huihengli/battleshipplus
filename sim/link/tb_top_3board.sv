@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_top_3board
-// purpose: 3-board top-level integration smoke test (master + p1/p2 slaves) with mmcm, ps/2, uart, and vga
-// compile with vivado unisims_ver and glbl: xelab -L unisims_ver tb_top_3board glbl -s sim_top
+// author:    Kuku Dompreh (5707231), Huiheng (5697826), Antoine (5588504)
+// purpose:   3-board top-level integration smoke test (master + p1/p2 slaves) with mmcm, ps/2, uart, and vga;
+//            compile with vivado unisims_ver and glbl: xelab -L unisims_ver tb_top_3board glbl -s sim_top
 
 module tb_top_3board;
 

@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: master_bridge
-// purpose: dual-link packet bridge between master_game_fsm and two link_ctrl instances
-// provides per-link 16-entry tx fifos, 4-entry rx fifos, and a 100 ms SYNC_STATE heartbeat
+// module:  master_bridge
+// author:  Huiheng (5697826), Kuku Dompreh (5707231)
+// purpose: dual-link packet bridge between master_game_fsm and two link_ctrl instances;
+//          provides per-link 16-entry tx fifos, 4-entry rx fifos, and a 100 ms SYNC_STATE heartbeat
 
 module master_bridge #(
     parameter integer HB_PERIOD = 10_000_000 // 100 ms at 100 MHz

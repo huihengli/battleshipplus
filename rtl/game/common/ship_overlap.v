@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: ship_overlap
-// purpose: combinational overlap checker between two expanded ship footprints
-// takes segment outputs from two ship_geom instances
+// module:  ship_overlap
+// author:  Antoine (5588504)
+// purpose: combinational overlap checker between two expanded ship footprints;
+//          takes segment outputs from two ship_geom instances
 
 module ship_overlap (
     input wire [3:0] a_c0,

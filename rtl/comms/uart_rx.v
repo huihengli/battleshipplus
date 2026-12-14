@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: uart_rx
-// purpose: 8-N-1 LSB-first uart receiver using 16x oversampling ticks
-// validates mid-start bit (glitch rejection) and stop bit (framing error)
+// module:  uart_rx
+// author:  Kuku Dompreh (5707231)
+// purpose: 8-N-1 LSB-first uart receiver using 16x oversampling ticks;
+//          validates mid-start bit (glitch rejection) and stop bit (framing error)
 
 module uart_rx (
     input wire clk,

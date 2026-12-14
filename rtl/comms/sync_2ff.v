@@ -1,7 +1,8 @@
 `timescale 1ns / 1ps
 
-// module: sync_2ff
-// purpose: 2-stage synchroniser for async uart_rx input, resets to idle HIGH
+// module:  sync_2ff
+// author:  Kuku Dompreh (5707231)
+// purpose: 2-stage CDC metastability synchroniser for async uart_rx input, resets to idle HIGH
 
 module sync_2ff (
     input wire clk,

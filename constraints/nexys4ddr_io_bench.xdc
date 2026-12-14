@@ -1,5 +1,7 @@
-## Standalone single-board Phase 4 IO bench constraints (Digilent Nexys 4 DDR)
-## Top module: top_io_bench.v (PS/2 Keyboard + 640x480 VGA + LED diagnostics)
+# file:    nexys4ddr_io_bench.xdc
+# author:  Kuku Dompreh (5707231), Huiheng (5697826)
+# purpose: standalone single-board i/o bench pinout constraints for digilent nexys 4 ddr
+#          (top_io_bench.v: ps/2 keyboard, 640x480 vga, peripherals, and led diagnostics)
 
 ## Clock (100 MHz)
 set_property -dict { PACKAGE_PIN E3    IOSTANDARD LVCMOS33 } [get_ports { clk }];

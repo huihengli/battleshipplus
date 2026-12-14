@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: ps2_key_decoder
-// purpose: ps/2 scancode set 2 decoder with make/break (0xF0) and extended (0xE0) handling
-// tracks held keys to block typematic repeats and emits 1-cycle game control pulses
+// module:  ps2_key_decoder
+// author:  Huiheng (5697826)
+// purpose: ps/2 scancode set 2 decoder with make/break (0xF0) and extended (0xE0) handling;
+//          tracks held keys to block typematic repeats and emits 1-cycle game control pulses
 
 module ps2_key_decoder (
     input wire clk,

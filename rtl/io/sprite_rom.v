@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: sprite_rom
-// purpose: 2-bit-per-pixel indexed sprite rom for the vga info bar
-// stores a 16x8 warship (spr_id=0) and 16x16 naval anchor crest (spr_id=1)
+// module:  sprite_rom
+// author:  Huiheng (5697826), Antoine (5588504)
+// purpose: 2-bit-per-pixel indexed sprite rom for the vga info bar;
+//          stores a 16x8 warship (spr_id=0) and 16x16 naval anchor crest (spr_id=1)
 
 module sprite_rom (
     input wire spr_id, // 0 = 16x8 warship, 1 = 16x16 naval anchor crest

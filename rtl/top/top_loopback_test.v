@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: top_loopback_test
-// purpose: single-board physical loopback test (jumper ja1 -> ja2)
-// press btnc to send sw[7:0], received byte displays on led[7:0]
+// module:  top_loopback_test
+// author:  Kuku Dompreh (5707231)
+// purpose: single-board physical pmod uart loopback test (jumper ja1 -> ja2);
+//          press btnc to send sw[7:0], received byte displays on led[7:0]
 
 module top_loopback_test #(
     parameter DEBOUNCE_MAX = 20'd1_000_000 // 10 ms at 100 MHz

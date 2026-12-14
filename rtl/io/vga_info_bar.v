@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: vga_info_bar
-// purpose: 100 px tall full-width info bar renderer (y = 0..99, x = 0..639)
-// draws title, group o ids, animated rom sprites, hp bars, phase/link status, and radar
+// module:  vga_info_bar
+// author:  Huiheng (5697826), Antoine (5588504)
+// purpose: 100 px tall full-width info bar renderer (y = 0..99, x = 0..639);
+//          draws title, group o ids, animated rom sprites, hp bars, phase/link status, and radar
 
 module vga_info_bar #(
     parameter [0:0] VIEW_MASTER = 1'b1,

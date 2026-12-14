@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: rgb_status_leds
-// purpose: pwm-dimmed dual rgb status led controller for nexys 4 ddr (ld16 and ld17)
-// uses 25% duty pwm so colours stay readable and a ~3 Hz blink for alerts
+// module:  rgb_status_leds
+// author:  Kuku Dompreh (5707231), Huiheng (5697826)
+// purpose: pwm-dimmed dual rgb status led controller for nexys 4 ddr (ld16 and ld17);
+//          uses 25% duty pwm so colours stay readable and a ~3 Hz blink for alerts
 
 module rgb_status_leds #(
     parameter [0:0] VIEW_MASTER = 1'b0,

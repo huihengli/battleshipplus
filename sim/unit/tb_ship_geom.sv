@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_ship_geom
-// purpose: checks game_defs.vh pack/unpack macros, ship_geom bounds and
-//          hit-segment lookups, and ship_overlap checks
+// author:    Antoine (5588504)
+// purpose:   checks game_defs.vh pack/unpack macros, ship_geom bounds, rotation and
+//            hit-segment lookups, and ship_overlap checks
 
 module tb_ship_geom;
 

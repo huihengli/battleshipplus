@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: ps2_rx
-// purpose: synchronised ps/2 keyboard receiver on the 100 MHz system clock
-// filters ps2_clk glitches, samples 11-bit frames on falling edges, and checks odd parity
+// module:  ps2_rx
+// author:  Kuku Dompreh (5707231), Huiheng (5697826)
+// purpose: synchronised ps/2 keyboard receiver on the 100 MHz system clock;
+//          filters ps2_clk glitches, samples 11-bit frames on falling edges, and checks odd parity
 
 module ps2_rx #(
     parameter integer BIT_TIMEOUT = 100_000 // 1 ms at 100 MHz (ps/2 bit ~60-100 us)

@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: uart_tx
-// purpose: 8-N-1 LSB-first uart transmitter synced to tx_tick
-// waits for next tx_tick before pulling start bit low to avoid truncation
+// module:  uart_tx
+// author:  Kuku Dompreh (5707231)
+// purpose: 8-N-1 LSB-first uart transmitter synced to tx_tick;
+//          waits for next tx_tick before pulling start bit low to avoid truncation
 
 module uart_tx (
     input wire clk,

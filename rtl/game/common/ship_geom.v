@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: ship_geom
+// module:  ship_geom
+// author:  Antoine (5588504)
 // purpose: combinational ship footprint expander, half-board bounds checker,
-// and single-tile hit / segment-index resolver
+//          and single-tile hit / segment-index resolver
 
 module ship_geom (
     input wire owner_p2, // 0 = p1 half (cols 0..6), 1 = p2 half (cols 7..13)

@@ -1,9 +1,10 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_interboard_link
-// purpose: full 3-board (master + 2 slaves) layer-1 + layer-2 simulation.
-//          checks dual-link sync, simultaneous tx, crc retry, ack loss/dedup,
-//          mid-packet inter-byte timeout, and link-lost resync recovery.
+// author:    Kuku Dompreh (5707231)
+// purpose:   full 3-board (master + 2 slaves) layer-1 + layer-2 simulation;
+//            checks dual-link sync, clock drift, simultaneous tx, crc retry, ack loss/dedup,
+//            mid-packet inter-byte timeout, and link-lost resync recovery
 
 module tb_interboard_link;
 

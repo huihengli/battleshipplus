@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_uart_rx
-// purpose: tests uart_rx with back-to-back bytes, start-bit glitches,
-// framing error recovery, and mid-frame reset
+// author:    Kuku Dompreh (5707231)
+// purpose:   tests uart_rx with back-to-back bytes, start-bit glitches,
+//            framing error recovery, and mid-frame reset
 
 module tb_uart_rx;
 

@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: vga_timing
-// purpose: 640x480 @ 60 Hz vga timing generator using a 25 MHz pixel clock
-// horizontal 800 px (640+16+96+48), vertical 525 lines (480+10+2+33)
+// module:  vga_timing
+// author:  Huiheng (5697826)
+// purpose: 640x480 @ 60 Hz vga timing generator using a 25 MHz pixel clock;
+//          horizontal 800 px (640+16+96+48), vertical 525 lines (480+10+2+33)
 
 module vga_timing (
     input wire clk_pix,

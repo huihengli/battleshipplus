@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: slave_core
-// purpose: top-level wrapper for board 1 (p1, IS_P2=0) and board 2 (p2, IS_P2=1) game logic
-// connects slave_bridge, slave_view, and slave_game_fsm to link_ctrl, ps/2, and vga
+// module:  slave_core
+// author:  Antoine (5588504), Huiheng (5697826)
+// purpose: top-level wrapper for board 1 (p1, IS_P2=0) and board 2 (p2, IS_P2=1) layer-3 game logic;
+//          connects slave_bridge, slave_view, and slave_game_fsm to link_ctrl, ps/2, and vga
 
 module slave_core #(
     parameter [0:0] IS_P2 = 1'b0,

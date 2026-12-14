@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: seven_seg_mux
-// purpose: 8-digit active-low 7-segment display controller for nexys 4 ddr
-// shows live game hud (telem_mode=0) or spi accelerometer x/y hex telemetry (telem_mode=1)
+// module:  seven_seg_mux
+// author:  Huiheng (5697826)
+// purpose: 8-digit active-low 7-segment display controller for nexys 4 ddr;
+//          shows live game hud (telem_mode=0) or spi accelerometer x/y hex telemetry (telem_mode=1)
 
 module seven_seg_mux #(
     parameter [0:0] VIEW_MASTER = 1'b1,

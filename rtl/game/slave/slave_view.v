@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: slave_view
-// purpose: local private display state mirror for slave p1 (IS_P2=0) or p2 (IS_P2=1)
-// stores own ships, revealed enemy ships, shot markers, private sonar box, and hud fields
+// module:  slave_view
+// author:  Huiheng (5697826), Antoine (5588504)
+// purpose: local private fog-of-war display state mirror for slave p1 (IS_P2=0) or p2 (IS_P2=1);
+//          stores own ships, revealed enemy ships, shot markers, private sonar box, and hud fields
 
 module slave_view #(
     parameter [0:0] IS_P2 = 1'b0,

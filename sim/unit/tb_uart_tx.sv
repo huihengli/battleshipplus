@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_uart_tx
-// purpose: checks uart_tx reset state, start-bit width, 8-N-1 framing,
-// and ignoring tx_start while busy
+// author:    Kuku Dompreh (5707231)
+// purpose:   checks uart_tx reset state, start-bit width, 8-N-1 framing,
+//            and ignoring tx_start while busy
 
 module tb_uart_tx;
 

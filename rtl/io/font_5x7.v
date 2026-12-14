@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: font_5x7
-// purpose: combinational 5x7 bitmap font rom for vga hud and banners
-// supports uppercase a-z, digits 0-9, and basic hud punctuation
+// module:  font_5x7
+// author:  Huiheng (5697826)
+// purpose: combinational 5x7 bitmap font rom for vga hud and banners;
+//          supports uppercase a-z, digits 0-9, and basic hud punctuation
 
 module font_5x7 (
     input wire [6:0] ascii, // 7-bit ascii code

@@ -1,9 +1,10 @@
 `timescale 1ns / 1ps
 
-// module: master_skills
-// purpose: executes master's 4 global skills (shove, freeze, recovery, sonar)
-// shove searches up to 12 ship/direction candidates per player sequentially
-// uses a 2-stage pipeline (prep -> eval) per shove candidate for clean 100 MHz timing closure
+// module:  master_skills
+// author:  Antoine (5588504)
+// purpose: executes master's 4 global skills (shove, freeze, recovery, sonar);
+//          shove searches up to 12 ship/direction candidates per player sequentially
+//          using a 2-stage pipeline (prep -> eval) per candidate for clean 100 MHz timing closure
 
 module master_skills (
     input wire clk,

@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: slave_game_fsm
-// purpose: local interaction controller for slave p1 (IS_P2=0, cols a-g) and p2 (IS_P2=1, cols h-n)
-// handles placement controls, battle aiming/firing, link-lost freeze, and auto RESYNC_REQ
+// module:  slave_game_fsm
+// author:  Antoine (5588504)
+// purpose: local interaction controller for slave p1 (IS_P2=0, cols a-g) and p2 (IS_P2=1, cols h-n);
+//          handles placement controls, battle aiming/firing, link-lost freeze, and auto RESYNC_REQ
 
 module slave_game_fsm #(
     parameter [0:0] IS_P2 = 1'b0

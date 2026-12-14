@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_game_3board
-// purpose: end-to-end 3-board simulation (master, slave P1, slave P2) over UART and link_ctrl
-// with drifted clocks; tests bring-up, placement, skills, disconnect recovery, and full matches
+// author:    Antoine (5588504), Huiheng (5697826), Kuku Dompreh (5707231)
+// purpose:   end-to-end 3-board simulation (master, slave P1, slave P2) over UART and link_ctrl
+//            with drifted clocks; tests bring-up, placement, skills, disconnect recovery, and full matches
 
 module tb_game_3board;
 

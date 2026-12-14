@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: btn_debounce
+// module:  btn_debounce
+// author:  Kuku Dompreh (5707231)
 // purpose: 5-channel active-high pushbutton synchroniser, 10 ms debouncer,
-// and single-cycle rising-edge pulse generator for nexys 4 ddr buttons
+//          and single-cycle rising-edge pulse generator for nexys 4 ddr buttons
 
 module btn_debounce #(
     parameter integer DEBOUNCE_MAX = 20'd1_000_000 // 10 ms at 100 MHz

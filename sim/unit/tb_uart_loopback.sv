@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_uart_loopback
-// purpose: tests uart_tx -> uart_rx loopback at nominal baud, +/-2% clock drift,
-//          and framing error recovery after a line-low break.
+// author:    Kuku Dompreh (5707231)
+// purpose:   tests uart_tx -> uart_rx loopback at nominal baud, +/-2% clock drift,
+//            and framing error recovery after a line-low break
 
 module tb_uart_loopback;
 

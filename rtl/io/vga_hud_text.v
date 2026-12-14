@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: vga_hud_text
-// purpose: combinational text character and colour mapper for vga zones outside the info bar
-// covers grid labels, menu/victory overlays, ship tags, and bottom hud bars
+// module:  vga_hud_text
+// author:  Huiheng (5697826), Antoine (5588504)
+// purpose: combinational text character and colour mapper for vga zones outside the info bar;
+//          covers grid labels, menu/victory overlays, ship tags, skill prompts, and bottom hud bars
 
 module vga_hud_text #(
     parameter [0:0] VIEW_MASTER = 1'b1,

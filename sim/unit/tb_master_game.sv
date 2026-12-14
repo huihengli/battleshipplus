@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_master_game
-// purpose: verifies master_core across menu/placement, firing and card charging,
-//          all 4 global skills, fog-of-war filtering, resync, and victory/reset flows
+// author:    Antoine (5588504)
+// purpose:   verifies master_core across menu/placement, firing/re-fire and card charging,
+//            all 4 global skills, fog-of-war filtering, resync, and victory/reset flows
 
 module tb_master_game;
 

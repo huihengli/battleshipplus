@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 // testbench: tb_vga_timing
-// purpose: checks 640x480 @ 60 Hz VGA timing (800x525 total frame,
-//          active-low hsync/vsync widths and periods, video_active, and frame_tick)
+// author:    Huiheng (5697826)
+// purpose:   checks 640x480 @ 60 Hz VGA timing (800x525 total frame,
+//            active-low hsync/vsync widths and periods, video_active, and frame_tick)
 
 module tb_vga_timing;
 

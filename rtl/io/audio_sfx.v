@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: audio_sfx
-// purpose: pwm mono sound-effects synthesiser for nexys 4 ddr (AUD_PWM / AUD_SD)
-// plays short tone and lfsr noise effects on 1-cycle gameplay trigger pulses
+// module:  audio_sfx
+// author:  Huiheng (5697826), Antoine (5588504)
+// purpose: open-drain pwm mono sound-effects synthesiser for nexys 4 ddr (AUD_PWM / AUD_SD);
+//          plays short tone and lfsr noise effects on 1-cycle gameplay trigger pulses
 
 module audio_sfx #(
     parameter integer TICK_DIV = 100_000 // 1 ms tick at 100 MHz

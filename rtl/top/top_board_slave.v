@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: top_board_slave
-// purpose: parameterised slave top-level for nexys 4 ddr (IS_P2=0 for p1, IS_P2=1 for p2)
-// wires mmcm clocks, uart link, ps/2, buttons, switches, adxl362 spi, audio, 7-seg, and private vga
+// module:  top_board_slave
+// author:  Kuku Dompreh (5707231), Huiheng (5697826), Antoine (5588504)
+// purpose: parameterised slave top-level for nexys 4 ddr (IS_P2=0 for p1, IS_P2=1 for p2);
+//          wires mmcm clocks, uart link, ps/2, buttons, sw[4]/sw[5] controls, adxl362 spi, audio, 7-seg, and private vga
 
 module top_board_slave #(
     parameter [0:0] IS_P2 = 1'b0,

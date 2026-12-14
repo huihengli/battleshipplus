@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: master_game_fsm
-// purpose: main match controller for board 3 (master)
-// handles menu, placement, battle, skills, victory reveal, and resync bursts
+// module:  master_game_fsm
+// author:  Antoine (5588504), Huiheng (5697826)
+// purpose: main match controller for board 3 (master);
+//          handles menu, placement, battle, turn/victory logic, skills, and resync bursts
 
 module master_game_fsm (
     input wire clk,

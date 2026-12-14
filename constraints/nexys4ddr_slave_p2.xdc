@@ -1,6 +1,7 @@
-## Board 2 (Slave P2, cols H-N) constraints for Digilent Nexys 4 DDR
-## Top module: top_board_slave.v (IS_P2 = 1)
-## UART link: Pmod JD <-> Board 3 (Master) Pmod JA
+# file:    nexys4ddr_slave_p2.xdc
+# author:  Kuku Dompreh (5707231)
+# purpose: board 2 (slave p2, cols h-n) pinout and jd uart link constraints for digilent nexys 4 ddr
+#          (top_board_slave.v, IS_P2 = 1; pmod jd <-> board 3 master pmod ja)
 
 ## Clock (100 MHz)
 set_property -dict { PACKAGE_PIN E3    IOSTANDARD LVCMOS33 } [get_ports { clk }];

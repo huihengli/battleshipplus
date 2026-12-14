@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
-// module: master_state
-// purpose: main register store for master (board 3)
-// holds all 6 ships, 14x8 shot markers, match/turn state, skill slots, and sonar state
+// module:  master_state
+// author:  Antoine (5588504)
+// purpose: authoritative register store for master (board 3);
+//          holds all 6 ships, 14x8 shot markers, match/turn state, hp, skill slots, and sonar state
 
 module master_state (
     input wire clk,

@@ -1,6 +1,7 @@
-// header: game_defs.vh
-// purpose: shared constants, enums, opcodes, and 40-bit layer-3 payload bit-slices
-// intentionally unguarded so module-scoped localparams expand in every module
+// header:  game_defs.vh
+// author:  Antoine (5588504), Huiheng (5697826), Kuku Dompreh (5707231)
+// purpose: shared constants, enums, opcodes, and 40-bit layer-3 payload bit-slices;
+//          intentionally unguarded so module-scoped localparams expand in every module
 
 // board geometry and fleet constants
 localparam integer GRID_COLS = 14;

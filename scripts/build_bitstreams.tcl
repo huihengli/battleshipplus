@@ -1,4 +1,7 @@
-# BattleshipPlus (Group O) — Non-Project Vivado Batch Build Script for All 3 Nexys 4 DDR Boards
+# script:  build_bitstreams.tcl
+# author:  Kuku Dompreh (5707231), Huiheng (5697826)
+# purpose: non-project vivado batch build script for all 3 nexys 4 ddr bitstreams (group o)
+#
 # Usage: vivado -mode batch -nojournal -log build_bitstreams.log -source scripts/build_bitstreams.tcl
 #   (or in Vivado GUI: Tools -> Run Tcl Script... -> scripts/build_bitstreams.tcl)
 # Outputs (ES2E3 submission naming):

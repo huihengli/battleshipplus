@@ -1,4 +1,7 @@
-# BattleshipPlus — Standalone Single-Board PS/2 + VGA IO Bench Build Script
+# script:  build_io_bench.tcl
+# author:  Huiheng (5697826)
+# purpose: standalone single-board ps/2 + vga i/o bench vivado build script
+#
 # Run in Vivado via: Tools -> Run Tcl Script... -> scripts/build_io_bench.tcl
 # Output: bitstreams/io_bench.bit
 
