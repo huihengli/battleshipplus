@@ -2,7 +2,7 @@
 
 // module: top_board_slave
 // purpose: parameterised slave top-level for nexys 4 ddr (IS_P2=0 for p1, IS_P2=1 for p2)
-// wires mmcm clocks, uart link, ps/2, buttons, adxl362 spi, audio, 7-seg, and private vga
+// wires mmcm clocks, uart link, ps/2, buttons, switches, adxl362 spi, audio, 7-seg, and private vga
 
 module top_board_slave #(
     parameter [0:0] IS_P2 = 1'b0,
@@ -12,13 +12,14 @@ module top_board_slave #(
     parameter integer KA_PERIOD = 20_000_000, // 200 ms keepalive
     parameter integer BANNER_CYCLES = 300_000_000, // 3.0 s event banner hold
     parameter integer PS2_BIT_TO = 100_000, // 1 ms ps/2 inter-bit timeout
-    parameter integer BTN_DB_MAX = 1_000_000 // 10 ms button debounce
+    parameter integer BTN_DB_MAX = 1_000_000 // 10 ms button/switch debounce
 )(
     input wire clk, // E3: 100 MHz oscillator
     input wire rst_n, // C12: active-low cpu reset
 
     // user switches and pushbuttons
-    input wire [3:0] sw, // sw0=audio, sw1=tilt/shake, sw2=crt, sw3=accel 7-seg
+    // sw0=audio, sw1=tilt/shake, sw2=crt, sw3=accel 7-seg, sw4=rotate 90, sw5=next ship
+    input wire [5:0] sw,
     input wire btn_u, // move up
     input wire btn_d, // move down
     input wire btn_l, // move left
@@ -79,15 +80,72 @@ module top_board_slave #(
     );
 
     // 2-ff synchronise slide switches into the 100 MHz domain
-    (* ASYNC_REG = "TRUE" *) reg [3:0] sw_m;
-    (* ASYNC_REG = "TRUE" *) reg [3:0] sw_s;
+    (* ASYNC_REG = "TRUE" *) reg [5:0] sw_m;
+    (* ASYNC_REG = "TRUE" *) reg [5:0] sw_s;
     always @(posedge clk_100) begin
         if (!rst_100_n) begin
-            sw_m <= 4'd0;
-            sw_s <= 4'd0;
+            sw_m <= 6'd0;
+            sw_s <= 6'd0;
         end else begin
             sw_m <= sw;
             sw_s <= sw_m;
+        end
+    end
+
+    // debounced toggle-edge pulses for sw[4] (rotate 90) and sw[5] (next ship)
+    // latches initial switch states on boot so pre-flipped switches never glitch on reset
+    reg sw_init_done;
+    reg [19:0] sw4_db_cnt, sw5_db_cnt;
+    reg sw4_lvl, sw5_lvl;
+    reg sw4_pulse, sw5_pulse;
+
+    always @(posedge clk_100) begin
+        if (!rst_100_n) begin
+            sw_init_done <= 1'b0;
+            sw4_db_cnt <= 20'd0;
+            sw5_db_cnt <= 20'd0;
+            sw4_lvl <= 1'b0;
+            sw5_lvl <= 1'b0;
+            sw4_pulse <= 1'b0;
+            sw5_pulse <= 1'b0;
+        end else begin
+            sw4_pulse <= 1'b0;
+            sw5_pulse <= 1'b0;
+
+            if (!sw_init_done) begin
+                if (sw4_db_cnt >= 20'd1023) begin
+                    sw4_lvl <= sw_s[4];
+                    sw5_lvl <= sw_s[5];
+                    sw4_db_cnt <= 20'd0;
+                    sw_init_done <= 1'b1;
+                end else begin
+                    sw4_db_cnt <= sw4_db_cnt + 20'd1;
+                end
+            end else begin
+                if (sw_s[4] != sw4_lvl) begin
+                    if (sw4_db_cnt >= (BTN_DB_MAX - 1)) begin
+                        sw4_lvl <= sw_s[4];
+                        sw4_db_cnt <= 20'd0;
+                        sw4_pulse <= 1'b1;
+                    end else begin
+                        sw4_db_cnt <= sw4_db_cnt + 20'd1;
+                    end
+                end else begin
+                    sw4_db_cnt <= 20'd0;
+                end
+
+                if (sw_s[5] != sw5_lvl) begin
+                    if (sw5_db_cnt >= (BTN_DB_MAX - 1)) begin
+                        sw5_lvl <= sw_s[5];
+                        sw5_db_cnt <= 20'd0;
+                        sw5_pulse <= 1'b1;
+                    end else begin
+                        sw5_db_cnt <= sw5_db_cnt + 20'd1;
+                    end
+                end else begin
+                    sw5_db_cnt <= 20'd0;
+                end
+            end
         end
     end
 
@@ -235,12 +293,13 @@ module top_board_slave #(
         .shake_pulse(shake_pulse)
     );
 
-    // combine ps/2 keyboard, on-board buttons, and spi tilt/shake
+    // combine ps/2 keyboard, on-board buttons, slide switches (sw4/sw5), and spi tilt/shake
     wire in_up = key_up | btn_p[0] | tilt_up;
     wire in_dn = key_dn | btn_p[1] | tilt_dn;
     wire in_lt = key_lt | btn_p[2] | tilt_lt;
     wire in_rt = key_rt | btn_p[3] | tilt_rt;
-    wire in_rot = key_rot | shake_pulse;
+    wire in_rot = key_rot | shake_pulse | sw4_pulse;
+    wire in_tab = key_tab | sw5_pulse;
     wire in_ok = key_ok | btn_p[4];
 
     // slave game core and private view mirror (layer 3, 100 MHz domain)
@@ -284,7 +343,7 @@ module top_board_slave #(
         .key_sel1(key_sel1),
         .key_sel2(key_sel2),
         .key_sel3(key_sel3),
-        .key_tab(key_tab),
+        .key_tab(in_tab),
         .key_ok(in_ok),
         .link_tx_req(pkt_tx_req),
         .link_tx_op(pkt_tx_op),
@@ -361,7 +420,7 @@ module top_board_slave #(
     wire sfx_hit = (screen == SCR_BATTLE) && ((p1_hp < prev_p1_hp) || (p2_hp < prev_p2_hp));
     // trigger miss sfx from SHOT_RES packet so misses while frozen still play
     wire sfx_miss = pkt_rx_valid && (pkt_rx_op == OP_SHOT_RES) && (`SHOT_RESULT(pkt_rx_pay) == SHOT_MISS);
-    wire sfx_click = in_up | in_dn | in_lt | in_rt | in_rot | in_ok | key_sel1 | key_sel2 | key_sel3 | key_tab;
+    wire sfx_click = in_up | in_dn | in_lt | in_rt | in_rot | in_ok | key_sel1 | key_sel2 | key_sel3 | in_tab;
 
     // 0.35 s blocked-placement flash and 0.25 s impact flash timers for vga and rgb ld16
     reg [25:0] err_flash_cnt;

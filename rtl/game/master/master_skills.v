@@ -3,6 +3,7 @@
 // module: master_skills
 // purpose: executes master's 4 global skills (shove, freeze, recovery, sonar)
 // shove searches up to 12 ship/direction candidates per player sequentially
+// uses a 2-stage pipeline (prep -> eval) per shove candidate for clean 100 MHz timing closure
 
 module master_skills (
     input wire clk,
@@ -210,12 +211,13 @@ module master_skills (
     wire [1:0] comb_p2_rec_idx = p2_dmg0 ? p2_r0 : (p2_dmg1 ? p2_r1 : p2_r2);
     wire [2:0] comb_p2_rec_hm = heal_one_bit(shm[comb_p2_rec_idx + 3'd3], rand_dir_p2, (comb_p2_rec_idx == SHIP_BB));
 
-    // sequential shove search fsm (up to 12 cycles for p1 + 12 cycles for p2)
+    // sequential shove search fsm (2 cycles per candidate: stage 1 prep -> stage 2 eval)
     localparam [1:0] ST_IDLE = 2'd0;
     localparam [1:0] ST_SHOVE_P1 = 2'd1;
     localparam [1:0] ST_SHOVE_P2 = 2'd2;
 
     reg [1:0] state;
+    reg shv_eval; // 0 = latch candidate into pipeline regs, 1 = evaluate geometry/overlap
     reg [1:0] shv_base_ship_p1, shv_base_dir_p1;
     reg [1:0] shv_base_ship_p2, shv_base_dir_p2;
     reg [1:0] s_try; // 0..2
@@ -223,6 +225,7 @@ module master_skills (
 
     assign busy = (state != ST_IDLE);
 
+    // stage 1: candidate lookup and offset arithmetic
     wire cur_p2 = (state == ST_SHOVE_P2);
     wire [1:0] base_ship = cur_p2 ? shv_base_ship_p2 : shv_base_ship_p1;
     wire [1:0] base_dir = cur_p2 ? shv_base_dir_p2 : shv_base_dir_p1;
@@ -259,8 +262,27 @@ module master_skills (
         endcase
     end
 
-    wire bow_in_grid = (cand_sc >= 5'sd0) && (cand_sc <= 5'sd13) &&
-                       (cand_sr >= 4'sd0) && (cand_sr <= 4'sd7);
+    wire [1:0] oth_a_local = (cand_idx == SHIP_BB) ? SHIP_CR : SHIP_BB;
+    wire [1:0] oth_b_local = (cand_idx == SHIP_PB) ? SHIP_CR : SHIP_PB;
+    wire [2:0] oth_a_gidx = cur_p2 ? ({1'b0, oth_a_local} + 3'd3) : {1'b0, oth_a_local};
+    wire [2:0] oth_b_gidx = cur_p2 ? ({1'b0, oth_b_local} + 3'd3) : {1'b0, oth_b_local};
+    wire oth_a_seg2 = (oth_a_local == SHIP_BB);
+    wire oth_b_seg2 = (oth_b_local == SHIP_BB);
+
+    // pipeline registers between stage 1 (lookup) and stage 2 (geom + overlap)
+    reg p_cur_p2;
+    reg [1:0] p_cand_idx;
+    reg p_cand_alive;
+    reg signed [4:0] p_cand_sc;
+    reg signed [3:0] p_cand_sr;
+    reg [1:0] p_cand_dir;
+    reg [2:0] p_cand_hm;
+    reg [2:0] p_oth_a_gidx, p_oth_b_gidx;
+    reg p_oth_a_seg2, p_oth_b_seg2;
+
+    // stage 2: bounds + geometry + overlap checks (purely from registered candidate)
+    wire bow_in_grid = (p_cand_sc >= 5'sd0) && (p_cand_sc <= 5'sd13) &&
+                       (p_cand_sr >= 4'sd0) && (p_cand_sr <= 4'sd7);
 
     wire [1:0] shv_len_unused;
     wire shv_seg2_en;
@@ -271,11 +293,11 @@ module master_skills (
     wire [1:0] shv_qs_unused;
 
     ship_geom u_shove_geom (
-        .owner_p2(cur_p2),
-        .ship_idx(cand_idx),
-        .bow_col(cand_sc[3:0]),
-        .bow_row(cand_sr[2:0]),
-        .dir(sdir[cand_gidx]),
+        .owner_p2(p_cur_p2),
+        .ship_idx(p_cand_idx),
+        .bow_col(p_cand_sc[3:0]),
+        .bow_row(p_cand_sr[2:0]),
+        .dir(p_cand_dir),
         .qry_col(4'd0),
         .qry_row(3'd0),
         .ship_len(shv_len_unused),
@@ -291,14 +313,6 @@ module master_skills (
         .qry_seg(shv_qs_unused)
     );
 
-    // other two ships of the same player (sunk wrecks still block movement)
-    wire [1:0] oth_a_local = (cand_idx == SHIP_BB) ? SHIP_CR : SHIP_BB;
-    wire [1:0] oth_b_local = (cand_idx == SHIP_PB) ? SHIP_CR : SHIP_PB;
-    wire [2:0] oth_a_gidx = cur_p2 ? ({1'b0, oth_a_local} + 3'd3) : {1'b0, oth_a_local};
-    wire [2:0] oth_b_gidx = cur_p2 ? ({1'b0, oth_b_local} + 3'd3) : {1'b0, oth_b_local};
-    wire oth_a_seg2 = (oth_a_local == SHIP_BB);
-    wire oth_b_seg2 = (oth_b_local == SHIP_BB);
-
     wire shv_ov_a, shv_ov_b;
 
     ship_overlap u_shv_ov_a (
@@ -309,13 +323,13 @@ module master_skills (
         .a_c2(shv_c2),
         .a_r2(shv_r2),
         .a_seg2_en(shv_seg2_en),
-        .b_c0(seg_c0[oth_a_gidx]),
-        .b_r0(seg_r0[oth_a_gidx]),
-        .b_c1(seg_c1[oth_a_gidx]),
-        .b_r1(seg_r1[oth_a_gidx]),
-        .b_c2(seg_c2[oth_a_gidx]),
-        .b_r2(seg_r2[oth_a_gidx]),
-        .b_seg2_en(oth_a_seg2),
+        .b_c0(seg_c0[p_oth_a_gidx]),
+        .b_r0(seg_r0[p_oth_a_gidx]),
+        .b_c1(seg_c1[p_oth_a_gidx]),
+        .b_r1(seg_r1[p_oth_a_gidx]),
+        .b_c2(seg_c2[p_oth_a_gidx]),
+        .b_r2(seg_r2[p_oth_a_gidx]),
+        .b_seg2_en(p_oth_a_seg2),
         .overlap(shv_ov_a)
     );
 
@@ -327,21 +341,22 @@ module master_skills (
         .a_c2(shv_c2),
         .a_r2(shv_r2),
         .a_seg2_en(shv_seg2_en),
-        .b_c0(seg_c0[oth_b_gidx]),
-        .b_r0(seg_r0[oth_b_gidx]),
-        .b_c1(seg_c1[oth_b_gidx]),
-        .b_r1(seg_r1[oth_b_gidx]),
-        .b_c2(seg_c2[oth_b_gidx]),
-        .b_r2(seg_r2[oth_b_gidx]),
-        .b_seg2_en(oth_b_seg2),
+        .b_c0(seg_c0[p_oth_b_gidx]),
+        .b_r0(seg_r0[p_oth_b_gidx]),
+        .b_c1(seg_c1[p_oth_b_gidx]),
+        .b_r1(seg_r1[p_oth_b_gidx]),
+        .b_c2(seg_c2[p_oth_b_gidx]),
+        .b_r2(seg_r2[p_oth_b_gidx]),
+        .b_seg2_en(p_oth_b_seg2),
         .overlap(shv_ov_b)
     );
 
-    wire shove_cand_valid = cand_alive && bow_in_grid && shv_in_bounds && !shv_ov_a && !shv_ov_b;
+    wire shove_cand_valid = p_cand_alive && bow_in_grid && shv_in_bounds && !shv_ov_a && !shv_ov_b;
 
     always @(posedge clk) begin
         if (!rst_n) begin
             state <= ST_IDLE;
+            shv_eval <= 1'b0;
             done <= 1'b0;
             done_skill <= SKILL_EMPTY;
             shv_base_ship_p1 <= 2'd0;
@@ -350,6 +365,18 @@ module master_skills (
             shv_base_dir_p2 <= 2'd0;
             s_try <= 2'd0;
             d_try <= 2'd0;
+
+            p_cur_p2 <= 1'b0;
+            p_cand_idx <= 2'd0;
+            p_cand_alive <= 1'b0;
+            p_cand_sc <= 5'sd0;
+            p_cand_sr <= 4'sd0;
+            p_cand_dir <= 2'd0;
+            p_cand_hm <= 3'd0;
+            p_oth_a_gidx <= 3'd0;
+            p_oth_b_gidx <= 3'd0;
+            p_oth_a_seg2 <= 1'b0;
+            p_oth_b_seg2 <= 1'b0;
 
             p1_shove_ok <= 1'b0;
             p1_shove_idx <= 2'd0;
@@ -392,6 +419,7 @@ module master_skills (
 
             case (state)
                 ST_IDLE: begin
+                    shv_eval <= 1'b0;
                     if (start) begin
                         done_skill <= skill_type;
                         case (skill_type)
@@ -450,56 +478,89 @@ module master_skills (
                 end
 
                 ST_SHOVE_P1: begin
-                    if (shove_cand_valid) begin
-                        p1_shove_ok <= 1'b1;
-                        p1_shove_idx <= cand_idx;
-                        p1_shove_col <= cand_sc[3:0];
-                        p1_shove_row <= cand_sr[2:0];
-                        p1_shove_dir <= sdir[cand_gidx];
-                        p1_shove_hmask <= shm[cand_gidx];
-                        s_try <= 2'd0;
-                        d_try <= 2'd0;
-                        state <= ST_SHOVE_P2;
-                    end else if (!cand_alive || (d_try == 2'd3)) begin
-                        d_try <= 2'd0;
-                        if (s_try == 2'd2) begin
-                            p1_shove_ok <= 1'b0;
-                            s_try <= 2'd0;
-                            state <= ST_SHOVE_P2;
-                        end else begin
-                            s_try <= s_try + 2'd1;
-                        end
+                    if (!shv_eval) begin
+                        p_cur_p2 <= cur_p2;
+                        p_cand_idx <= cand_idx;
+                        p_cand_alive <= cand_alive;
+                        p_cand_sc <= cand_sc;
+                        p_cand_sr <= cand_sr;
+                        p_cand_dir <= sdir[cand_gidx];
+                        p_cand_hm <= shm[cand_gidx];
+                        p_oth_a_gidx <= oth_a_gidx;
+                        p_oth_b_gidx <= oth_b_gidx;
+                        p_oth_a_seg2 <= oth_a_seg2;
+                        p_oth_b_seg2 <= oth_b_seg2;
+                        shv_eval <= 1'b1;
                     end else begin
-                        d_try <= d_try + 2'd1;
+                        shv_eval <= 1'b0;
+                        if (shove_cand_valid) begin
+                            p1_shove_ok <= 1'b1;
+                            p1_shove_idx <= p_cand_idx;
+                            p1_shove_col <= p_cand_sc[3:0];
+                            p1_shove_row <= p_cand_sr[2:0];
+                            p1_shove_dir <= p_cand_dir;
+                            p1_shove_hmask <= p_cand_hm;
+                            s_try <= 2'd0;
+                            d_try <= 2'd0;
+                            state <= ST_SHOVE_P2;
+                        end else if (!p_cand_alive || (d_try == 2'd3)) begin
+                            d_try <= 2'd0;
+                            if (s_try == 2'd2) begin
+                                p1_shove_ok <= 1'b0;
+                                s_try <= 2'd0;
+                                state <= ST_SHOVE_P2;
+                            end else begin
+                                s_try <= s_try + 2'd1;
+                            end
+                        end else begin
+                            d_try <= d_try + 2'd1;
+                        end
                     end
                 end
 
                 ST_SHOVE_P2: begin
-                    if (shove_cand_valid) begin
-                        p2_shove_ok <= 1'b1;
-                        p2_shove_idx <= cand_idx;
-                        p2_shove_col <= cand_sc[3:0];
-                        p2_shove_row <= cand_sr[2:0];
-                        p2_shove_dir <= sdir[cand_gidx];
-                        p2_shove_hmask <= shm[cand_gidx];
-                        state <= ST_IDLE;
-                        done <= 1'b1;
-                    end else if (!cand_alive || (d_try == 2'd3)) begin
-                        d_try <= 2'd0;
-                        if (s_try == 2'd2) begin
-                            p2_shove_ok <= 1'b0;
+                    if (!shv_eval) begin
+                        p_cur_p2 <= cur_p2;
+                        p_cand_idx <= cand_idx;
+                        p_cand_alive <= cand_alive;
+                        p_cand_sc <= cand_sc;
+                        p_cand_sr <= cand_sr;
+                        p_cand_dir <= sdir[cand_gidx];
+                        p_cand_hm <= shm[cand_gidx];
+                        p_oth_a_gidx <= oth_a_gidx;
+                        p_oth_b_gidx <= oth_b_gidx;
+                        p_oth_a_seg2 <= oth_a_seg2;
+                        p_oth_b_seg2 <= oth_b_seg2;
+                        shv_eval <= 1'b1;
+                    end else begin
+                        shv_eval <= 1'b0;
+                        if (shove_cand_valid) begin
+                            p2_shove_ok <= 1'b1;
+                            p2_shove_idx <= p_cand_idx;
+                            p2_shove_col <= p_cand_sc[3:0];
+                            p2_shove_row <= p_cand_sr[2:0];
+                            p2_shove_dir <= p_cand_dir;
+                            p2_shove_hmask <= p_cand_hm;
                             state <= ST_IDLE;
                             done <= 1'b1;
+                        end else if (!p_cand_alive || (d_try == 2'd3)) begin
+                            d_try <= 2'd0;
+                            if (s_try == 2'd2) begin
+                                p2_shove_ok <= 1'b0;
+                                state <= ST_IDLE;
+                                done <= 1'b1;
+                            end else begin
+                                s_try <= s_try + 2'd1;
+                            end
                         end else begin
-                            s_try <= s_try + 2'd1;
+                            d_try <= d_try + 2'd1;
                         end
-                    end else begin
-                        d_try <= d_try + 2'd1;
                     end
                 end
 
                 default: begin
                     state <= ST_IDLE;
+                    shv_eval <= 1'b0;
                 end
             endcase
         end

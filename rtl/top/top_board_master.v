@@ -11,13 +11,14 @@ module top_board_master #(
     parameter integer HB_PERIOD = 10_000_000, // 100 ms SYNC_STATE heartbeat
     parameter integer PS2_BIT_TO = 100_000, // 1 ms ps/2 inter-bit timeout
     parameter integer BTN_DB_MAX = 1_000_000, // 10 ms button debounce
+    parameter integer P2_BOT_DELAY = 75_000_000, // 0.75 s auto-P2 delay in 2-board mode
     parameter [31:0] PRNG_SEED = 32'hACE1_BEEF
 )(
     input wire clk, // E3: 100 MHz oscillator
     input wire rst_n, // C12: active-low cpu reset
 
     // user switches and pushbuttons
-    input wire [3:0] sw, // sw0=audio, sw1=tilt/shake, sw2=crt, sw3=accel 7-seg
+    input wire [4:0] sw, // sw0=audio, sw1=tilt/shake, sw2=crt, sw3=accel 7-seg, sw4=2-board auto-P2
     input wire btn_u, // cast slot 1
     input wire btn_d, // cast slot 2
     input wire btn_l, // toggle mode (menu)
@@ -82,17 +83,18 @@ module top_board_master #(
     );
 
     // 2-ff synchronise slide switches into the 100 MHz domain
-    (* ASYNC_REG = "TRUE" *) reg [3:0] sw_m;
-    (* ASYNC_REG = "TRUE" *) reg [3:0] sw_s;
+    (* ASYNC_REG = "TRUE" *) reg [4:0] sw_m;
+    (* ASYNC_REG = "TRUE" *) reg [4:0] sw_s;
     always @(posedge clk_100) begin
         if (!rst_100_n) begin
-            sw_m <= 4'd0;
-            sw_s <= 4'd0;
+            sw_m <= 5'd0;
+            sw_s <= 5'd0;
         end else begin
             sw_m <= sw;
             sw_s <= sw_m;
         end
     end
+    wire p2_bot_en = sw_s[4];
 
     // dual inter-board uart (layer 1) + reliable packet links (layer 2)
     wire rx_tick, tx_tick;
@@ -217,7 +219,7 @@ module top_board_master #(
         .rx_data(p2_u_rx_data),
         .rx_valid(p2_u_rx_valid),
         .rx_frame_err(p2_u_rx_ferr),
-        .pkt_tx_req(p2_pkt_tx_req),
+        .pkt_tx_req(p2_bot_en ? 1'b0 : p2_pkt_tx_req),
         .pkt_tx_op(p2_pkt_tx_op),
         .pkt_tx_pay(p2_pkt_tx_pay),
         .pkt_tx_busy(p2_pkt_tx_busy),
@@ -328,6 +330,64 @@ module top_board_master #(
     wire m_key_slot1 = ps2_sel2 | btn_p[1] | (shake_pulse && (slot0 == SKILL_EMPTY) && (slot1 != SKILL_EMPTY));
     wire m_key_esc = ps2_esc;
 
+    // 2-board test mode (sw[4]=1): internal auto-P2 bot lets Master + P1 play full matches
+    // without Board 2; sw[4]=0 leaves normal 3-board mode 100% untouched
+    reg [15:0] bot_lfsr;
+    reg [26:0] bot_cnt;
+    reg bot_rx_valid;
+    reg [7:0] bot_rx_op;
+    reg [39:0] bot_rx_pay;
+
+    wire [2:0] bot_col_raw = (bot_lfsr[2:0] == 3'd7)
+                             ? ((bot_lfsr[5:3] == 3'd7) ? 3'd3 : bot_lfsr[5:3])
+                             : bot_lfsr[2:0];
+    wire [3:0] bot_col = {1'b0, bot_col_raw}; // 0..6 (P1 cols A..G)
+    wire [2:0] bot_row = bot_lfsr[8:6];       // 0..7 (rows 1..8)
+    wire [6:0] bot_tidx = ({1'b0, bot_row, 3'b000}) +
+                          ({2'b00, bot_row, 2'b00}) +
+                          ({3'b000, bot_row, 1'b0}) +
+                          {3'b000, bot_col};
+    wire bot_tile_fresh = (shot_marks[bot_tidx * 2 +: 2] == MARK_NONE);
+
+    always @(posedge clk_100) begin
+        if (!rst_100_n) begin
+            bot_lfsr <= 16'h5A3C;
+            bot_cnt <= 27'd0;
+            bot_rx_valid <= 1'b0;
+            bot_rx_op <= 8'd0;
+            bot_rx_pay <= 40'd0;
+        end else begin
+            bot_lfsr <= {bot_lfsr[14:0], bot_lfsr[15] ^ bot_lfsr[13] ^ bot_lfsr[12] ^ bot_lfsr[10]};
+            bot_rx_valid <= 1'b0;
+
+            if (!p2_bot_en) begin
+                bot_cnt <= 27'd0;
+            end else if ((screen == SCR_PLACEMENT) && !p2_ready) begin
+                if (bot_cnt >= (P2_BOT_DELAY - 1)) begin
+                    bot_cnt <= 27'd0;
+                    bot_rx_valid <= 1'b1;
+                    bot_rx_op <= OP_PLACE_UPD;
+                    bot_rx_pay <= `PACK_PLACE_UPD(SHIP_BB, DIR_E, 1'b1, 4'd8, 3'd1);
+                end else begin
+                    bot_cnt <= bot_cnt + 27'd1;
+                end
+            end else if ((screen == SCR_BATTLE) && (turn == TURN_P2)) begin
+                if ((bot_cnt >= (P2_BOT_DELAY - 1)) && (bot_tile_fresh || (bot_cnt >= (P2_BOT_DELAY + 255)))) begin
+                    bot_cnt <= 27'd0;
+                    bot_rx_valid <= 1'b1;
+                    bot_rx_op <= OP_ACT_FIRE;
+                    bot_rx_pay <= `PACK_ACT_FIRE(bot_col, bot_row);
+                end else begin
+                    bot_cnt <= bot_cnt + 27'd1;
+                end
+            end else begin
+                bot_cnt <= 27'd0;
+            end
+        end
+    end
+
+    wire eff_link_ok_p2 = p2_bot_en ? 1'b1 : link_ok_p2;
+
     master_core #(
         .HB_PERIOD(HB_PERIOD),
         .PRNG_SEED(PRNG_SEED)
@@ -351,11 +411,11 @@ module top_board_master #(
         .link_p2_tx_req(p2_pkt_tx_req),
         .link_p2_tx_op(p2_pkt_tx_op),
         .link_p2_tx_pay(p2_pkt_tx_pay),
-        .link_p2_tx_busy(p2_pkt_tx_busy),
-        .link_p2_rx_valid(p2_pkt_rx_valid),
-        .link_p2_rx_op(p2_pkt_rx_op),
-        .link_p2_rx_pay(p2_pkt_rx_pay),
-        .link_ok_p2(link_ok_p2),
+        .link_p2_tx_busy(p2_bot_en ? 1'b0 : p2_pkt_tx_busy),
+        .link_p2_rx_valid(p2_bot_en ? bot_rx_valid : p2_pkt_rx_valid),
+        .link_p2_rx_op(p2_bot_en ? bot_rx_op : p2_pkt_rx_op),
+        .link_p2_rx_pay(p2_bot_en ? bot_rx_pay : p2_pkt_rx_pay),
+        .link_ok_p2(eff_link_ok_p2),
         .ships_flat(ships_flat),
         .ships_alive(ships_alive),
         .p1_hp(p1_hp),
@@ -412,7 +472,7 @@ module top_board_master #(
     // trigger miss sfx from SHOT_RES broadcast so misses while frozen still play
     wire sfx_miss = p1_pkt_tx_req && (p1_pkt_tx_op == OP_SHOT_RES) && (`SHOT_RESULT(p1_pkt_tx_pay) == SHOT_MISS);
     wire sfx_skill = (last_skill_seq != prev_sk_seq);
-    wire sfx_jam = (screen == SCR_MENU) && m_key_start && !(link_ok_p1 && link_ok_p2);
+    wire sfx_jam = (screen == SCR_MENU) && m_key_start && !(link_ok_p1 && eff_link_ok_p2);
     wire sfx_click = (m_key_start && !sfx_jam) | m_key_mode | m_key_esc;
 
     // 0.25 s impact flash timer for vga border and rgb ld16
@@ -451,7 +511,7 @@ module top_board_master #(
         .rst_n(rst_100_n),
         .screen(screen),
         .turn(turn),
-        .link_ok(link_ok_p1 && link_ok_p2),
+        .link_ok(link_ok_p1 && eff_link_ok_p2),
         .ready_ok(p1_ready && p2_ready),
         .frozen(freeze_p1 || freeze_p2),
         .skill_active((slot0 != SKILL_EMPTY) || (slot1 != SKILL_EMPTY)),
@@ -549,7 +609,7 @@ module top_board_master #(
         .banner_active(1'b0),
         .banner_skill(LAST_SHOVE),
         .link_ok_p1(link_ok_p1),
-        .link_ok_p2(link_ok_p2),
+        .link_ok_p2(eff_link_ok_p2),
         .crt_mode(sw_s[2]),
         .easter_egg(sw_s[3]),
         .place_err_flash(1'b0),
@@ -563,7 +623,7 @@ module top_board_master #(
 
     // board diagnostic leds
     assign led[0] = link_ok_p1;
-    assign led[1] = link_ok_p2;
+    assign led[1] = eff_link_ok_p2;
     assign led[2] = mmcm_locked;
     assign led[3] = round_limit_en;
     assign led[5:4] = screen;

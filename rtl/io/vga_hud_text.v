@@ -230,14 +230,19 @@ module vga_hud_text #(
                     txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = VIEW_MASTER ? COL_CYAN : COL_GRAY;
                     if (VIEW_MASTER) begin
+                        // "PRESS BTNC/ENTER FOR MAIN MENU"
                         case (m8_c)
-                            6'd10: txt_char = "P"; 6'd11: txt_char = "R"; 6'd12: txt_char = "E";
-                            6'd13: txt_char = "S"; 6'd14: txt_char = "S"; 6'd16: txt_char = "E";
-                            6'd17: txt_char = "S"; 6'd18: txt_char = "C"; 6'd20: txt_char = "F";
-                            6'd21: txt_char = "O"; 6'd22: txt_char = "R"; 6'd24: txt_char = "M";
-                            6'd25: txt_char = "A"; 6'd26: txt_char = "I"; 6'd27: txt_char = "N";
-                            6'd29: txt_char = "M"; 6'd30: txt_char = "E"; 6'd31: txt_char = "N";
-                            6'd32: txt_char = "U"; default: txt_char = " ";
+                            6'd7:  txt_char = "P"; 6'd8:  txt_char = "R"; 6'd9:  txt_char = "E";
+                            6'd10: txt_char = "S"; 6'd11: txt_char = "S";
+                            6'd13: txt_char = "B"; 6'd14: txt_char = "T"; 6'd15: txt_char = "N";
+                            6'd16: txt_char = "C"; 6'd17: txt_char = "/"; 6'd18: txt_char = "E";
+                            6'd19: txt_char = "N"; 6'd20: txt_char = "T"; 6'd21: txt_char = "E";
+                            6'd22: txt_char = "R";
+                            6'd24: txt_char = "F"; 6'd25: txt_char = "O"; 6'd26: txt_char = "R";
+                            6'd28: txt_char = "M"; 6'd29: txt_char = "A"; 6'd30: txt_char = "I";
+                            6'd31: txt_char = "N";
+                            6'd33: txt_char = "M"; 6'd34: txt_char = "E"; 6'd35: txt_char = "N";
+                            6'd36: txt_char = "U"; default: txt_char = " ";
                         endcase
                     end else begin
                         case (m8_c)
@@ -435,14 +440,17 @@ module vga_hud_text #(
                             default: txt_char = " ";
                         endcase
                     end else begin
+                        // "BTNL/R:MODE  BTNC:START  SW4:BOT"
                         case (m8_c)
-                            6'd7:  txt_char = "M"; 6'd8:  txt_char = "/"; 6'd9:  txt_char = "B"; 6'd10: txt_char = "T";
-                            6'd11: txt_char = "N"; 6'd12: txt_char = "L"; 6'd13: txt_char = ":"; 6'd15: txt_char = "M";
-                            6'd16: txt_char = "O"; 6'd17: txt_char = "D"; 6'd18: txt_char = "E";
-                            6'd22: txt_char = "E"; 6'd23: txt_char = "N"; 6'd24: txt_char = "T"; 6'd25: txt_char = "E";
-                            6'd26: txt_char = "R"; 6'd27: txt_char = "/"; 6'd28: txt_char = "C"; 6'd29: txt_char = ":";
-                            6'd31: txt_char = "S"; 6'd32: txt_char = "T"; 6'd33: txt_char = "A"; 6'd34: txt_char = "R";
-                            6'd35: txt_char = "T"; default: txt_char = " ";
+                            6'd6:  txt_char = "B"; 6'd7:  txt_char = "T"; 6'd8:  txt_char = "N"; 6'd9:  txt_char = "L";
+                            6'd10: txt_char = "/"; 6'd11: txt_char = "R"; 6'd12: txt_char = ":"; 6'd13: txt_char = "M";
+                            6'd14: txt_char = "O"; 6'd15: txt_char = "D"; 6'd16: txt_char = "E";
+                            6'd19: txt_char = "B"; 6'd20: txt_char = "T"; 6'd21: txt_char = "N"; 6'd22: txt_char = "C";
+                            6'd23: txt_char = ":"; 6'd24: txt_char = "S"; 6'd25: txt_char = "T"; 6'd26: txt_char = "A";
+                            6'd27: txt_char = "R"; 6'd28: txt_char = "T";
+                            6'd31: txt_char = "S"; 6'd32: txt_char = "W"; 6'd33: txt_char = "4"; 6'd34: txt_char = ":";
+                            6'd35: txt_char = "B"; 6'd36: txt_char = "O"; 6'd37: txt_char = "T";
+                            default: txt_char = " ";
                         endcase
                     end
                 end
@@ -454,14 +462,15 @@ module vga_hud_text #(
                     txt_row = pix_y - 10'd260;
                     txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = COL_GREEN;
+                    // "BTN/WASD:MOVE   SW4/R:ROTATE"
                     case (m8_c)
-                        6'd7:  txt_char = "W"; 6'd8:  txt_char = "A"; 6'd9:  txt_char = "S"; 6'd10: txt_char = "D";
-                        6'd11: txt_char = "/"; 6'd12: txt_char = "B"; 6'd13: txt_char = "T"; 6'd14: txt_char = "N";
-                        6'd15: txt_char = "/"; 6'd16: txt_char = "T"; 6'd17: txt_char = "I"; 6'd18: txt_char = "L";
-                        6'd19: txt_char = "T"; 6'd20: txt_char = ":"; 6'd22: txt_char = "M"; 6'd23: txt_char = "O";
-                        6'd24: txt_char = "V"; 6'd25: txt_char = "E";
-                        6'd28: txt_char = "R"; 6'd29: txt_char = ":"; 6'd31: txt_char = "R"; 6'd32: txt_char = "O";
-                        6'd33: txt_char = "T"; 6'd34: txt_char = "A"; 6'd35: txt_char = "T"; 6'd36: txt_char = "E";
+                        6'd8:  txt_char = "B"; 6'd9:  txt_char = "T"; 6'd10: txt_char = "N"; 6'd11: txt_char = "/";
+                        6'd12: txt_char = "W"; 6'd13: txt_char = "A"; 6'd14: txt_char = "S"; 6'd15: txt_char = "D";
+                        6'd16: txt_char = ":"; 6'd17: txt_char = "M"; 6'd18: txt_char = "O"; 6'd19: txt_char = "V";
+                        6'd20: txt_char = "E";
+                        6'd24: txt_char = "S"; 6'd25: txt_char = "W"; 6'd26: txt_char = "4"; 6'd27: txt_char = "/";
+                        6'd28: txt_char = "R"; 6'd29: txt_char = ":"; 6'd30: txt_char = "R"; 6'd31: txt_char = "O";
+                        6'd32: txt_char = "T"; 6'd33: txt_char = "A"; 6'd34: txt_char = "T"; 6'd35: txt_char = "E";
                         default: txt_char = " ";
                     endcase
                 end
@@ -473,14 +482,16 @@ module vga_hud_text #(
                     txt_row = pix_y - 10'd278;
                     txt_col = m8_dx[2:0] - 3'd1;
                     txt_color = COL_AMBER;
+                    // "SW5/TAB:SHIP   BTNC/SPC:OK/FIRE"
                     case (m8_c)
-                        6'd7:  txt_char = "1"; 6'd8:  txt_char = "-"; 6'd9:  txt_char = "3"; 6'd10: txt_char = "/";
-                        6'd11: txt_char = "T"; 6'd12: txt_char = "A"; 6'd13: txt_char = "B"; 6'd14: txt_char = ":";
-                        6'd16: txt_char = "S"; 6'd17: txt_char = "H"; 6'd18: txt_char = "I"; 6'd19: txt_char = "P";
-                        6'd22: txt_char = "S"; 6'd23: txt_char = "P"; 6'd24: txt_char = "A"; 6'd25: txt_char = "C";
-                        6'd26: txt_char = "E"; 6'd27: txt_char = ":"; 6'd29: txt_char = "O"; 6'd30: txt_char = "K";
-                        6'd31: txt_char = "/"; 6'd32: txt_char = "F"; 6'd33: txt_char = "I"; 6'd34: txt_char = "R";
-                        6'd35: txt_char = "E"; default: txt_char = " ";
+                        6'd6:  txt_char = "S"; 6'd7:  txt_char = "W"; 6'd8:  txt_char = "5"; 6'd9:  txt_char = "/";
+                        6'd10: txt_char = "T"; 6'd11: txt_char = "A"; 6'd12: txt_char = "B"; 6'd13: txt_char = ":";
+                        6'd14: txt_char = "S"; 6'd15: txt_char = "H"; 6'd16: txt_char = "I"; 6'd17: txt_char = "P";
+                        6'd21: txt_char = "B"; 6'd22: txt_char = "T"; 6'd23: txt_char = "N"; 6'd24: txt_char = "C";
+                        6'd25: txt_char = "/"; 6'd26: txt_char = "S"; 6'd27: txt_char = "P"; 6'd28: txt_char = "C";
+                        6'd29: txt_char = ":"; 6'd30: txt_char = "O"; 6'd31: txt_char = "K"; 6'd32: txt_char = "/";
+                        6'd33: txt_char = "F"; 6'd34: txt_char = "I"; 6'd35: txt_char = "R"; 6'd36: txt_char = "E";
+                        default: txt_char = " ";
                     endcase
                 end
             end
@@ -539,18 +550,26 @@ module vga_hud_text #(
                 txt_row = pix_y - 10'd390;
                 txt_col = pix_x[2:0] - 3'd1;
                 txt_color = COL_GRAY;
-                if ((c8 >= 7'd5) && (c8 <= 7'd14)) begin
+                if ((c8 >= 7'd5) && (c8 <= 7'd19)) begin
+                    // "[BTNU/1] SLOT 1" (highlights cyan when charged)
+                    txt_color = (r_slot0 != SKILL_EMPTY) ? COL_CYAN : COL_GRAY;
                     case (c8)
-                        7'd5:  txt_char = "["; 7'd6:  txt_char = "1"; 7'd7:  txt_char = "]";
-                        7'd9:  txt_char = "S"; 7'd10: txt_char = "L"; 7'd11: txt_char = "O";
-                        7'd12: txt_char = "T"; 7'd13: txt_char = " "; 7'd14: txt_char = "1";
+                        7'd5:  txt_char = "["; 7'd6:  txt_char = "B"; 7'd7:  txt_char = "T";
+                        7'd8:  txt_char = "N"; 7'd9:  txt_char = "U"; 7'd10: txt_char = "/";
+                        7'd11: txt_char = "1"; 7'd12: txt_char = "]";
+                        7'd14: txt_char = "S"; 7'd15: txt_char = "L"; 7'd16: txt_char = "O";
+                        7'd17: txt_char = "T"; 7'd19: txt_char = "1";
                         default: txt_char = " ";
                     endcase
-                end else if ((c8 >= 7'd31) && (c8 <= 7'd40)) begin
+                end else if ((c8 >= 7'd31) && (c8 <= 7'd45)) begin
+                    // "[BTND/2] SLOT 2" (highlights cyan when charged)
+                    txt_color = (r_slot1 != SKILL_EMPTY) ? COL_CYAN : COL_GRAY;
                     case (c8)
-                        7'd31: txt_char = "["; 7'd32: txt_char = "2"; 7'd33: txt_char = "]";
-                        7'd35: txt_char = "S"; 7'd36: txt_char = "L"; 7'd37: txt_char = "O";
-                        7'd38: txt_char = "T"; 7'd39: txt_char = " "; 7'd40: txt_char = "2";
+                        7'd31: txt_char = "["; 7'd32: txt_char = "B"; 7'd33: txt_char = "T";
+                        7'd34: txt_char = "N"; 7'd35: txt_char = "D"; 7'd36: txt_char = "/";
+                        7'd37: txt_char = "2"; 7'd38: txt_char = "]";
+                        7'd40: txt_char = "S"; 7'd41: txt_char = "L"; 7'd42: txt_char = "O";
+                        7'd43: txt_char = "T"; 7'd45: txt_char = "2";
                         default: txt_char = " ";
                     endcase
                 end else if ((c8 >= 7'd57) && (c8 <= 7'd70)) begin
@@ -594,18 +613,19 @@ module vga_hud_text #(
                     endcase
                 end else begin
                     txt_color = COL_GRAY;
+                    // "BTNU:S1  BTND:S2  L/R:MODE  C:START  SW4:BOT"
                     case (c8)
-                        7'd23: txt_char = "M"; 7'd24: txt_char = ":"; 7'd25: txt_char = "M"; 7'd26: txt_char = "O";
-                        7'd27: txt_char = "D"; 7'd28: txt_char = "E";
-                        7'd31: txt_char = "E"; 7'd32: txt_char = "N"; 7'd33: txt_char = "T"; 7'd34: txt_char = ":";
-                        7'd35: txt_char = "S"; 7'd36: txt_char = "T"; 7'd37: txt_char = "A"; 7'd38: txt_char = "R";
-                        7'd39: txt_char = "T";
-                        7'd42: txt_char = "1"; 7'd43: txt_char = "/"; 7'd44: txt_char = "2"; 7'd45: txt_char = "/";
-                        7'd46: txt_char = "S"; 7'd47: txt_char = "H"; 7'd48: txt_char = "K"; 7'd49: txt_char = ":";
-                        7'd50: txt_char = "C"; 7'd51: txt_char = "A"; 7'd52: txt_char = "S"; 7'd53: txt_char = "T";
-                        7'd56: txt_char = "E"; 7'd57: txt_char = "S"; 7'd58: txt_char = "C"; 7'd59: txt_char = ":";
-                        7'd60: txt_char = "R"; 7'd61: txt_char = "E"; 7'd62: txt_char = "S"; 7'd63: txt_char = "E";
-                        7'd64: txt_char = "T"; default: txt_char = " ";
+                        7'd23: txt_char = "B"; 7'd24: txt_char = "T"; 7'd25: txt_char = "N"; 7'd26: txt_char = "U";
+                        7'd27: txt_char = ":"; 7'd28: txt_char = "S"; 7'd29: txt_char = "1";
+                        7'd32: txt_char = "B"; 7'd33: txt_char = "T"; 7'd34: txt_char = "N"; 7'd35: txt_char = "D";
+                        7'd36: txt_char = ":"; 7'd37: txt_char = "S"; 7'd38: txt_char = "2";
+                        7'd41: txt_char = "L"; 7'd42: txt_char = "/"; 7'd43: txt_char = "R"; 7'd44: txt_char = ":";
+                        7'd45: txt_char = "M"; 7'd46: txt_char = "O"; 7'd47: txt_char = "D"; 7'd48: txt_char = "E";
+                        7'd51: txt_char = "C"; 7'd52: txt_char = ":"; 7'd53: txt_char = "S"; 7'd54: txt_char = "T";
+                        7'd55: txt_char = "A"; 7'd56: txt_char = "R"; 7'd57: txt_char = "T";
+                        7'd60: txt_char = "S"; 7'd61: txt_char = "W"; 7'd62: txt_char = "4"; 7'd63: txt_char = ":";
+                        7'd64: txt_char = "B"; 7'd65: txt_char = "O"; 7'd66: txt_char = "T";
+                        default: txt_char = " ";
                     endcase
                 end
             end
@@ -617,21 +637,24 @@ module vga_hud_text #(
                 txt_col = pix_x[2:0] - 3'd1;
                 if ((c8 >= 7'd8) && (c8 <= 7'd25)) begin
                     txt_color = COL_WHITE;
+                    // "[SW5] SHIP:BB"
                     case (c8)
-                        7'd10: txt_char = "["; 7'd11: txt_char = "1"; 7'd12: txt_char = "-"; 7'd13: txt_char = "3";
+                        7'd10: txt_char = "["; 7'd11: txt_char = "S"; 7'd12: txt_char = "W"; 7'd13: txt_char = "5";
                         7'd14: txt_char = "]"; 7'd16: txt_char = "S"; 7'd17: txt_char = "H"; 7'd18: txt_char = "I";
                         7'd19: txt_char = "P"; 7'd20: txt_char = ":";
-                        7'd22: txt_char = (r_sel_ship == SHIP_BB) ? "B" : ((r_sel_ship == SHIP_CR) ? "C" : "P");
-                        7'd23: txt_char = (r_sel_ship == SHIP_CR) ? "R" : "B";
+                        7'd21: txt_char = (r_sel_ship == SHIP_BB) ? "B" : ((r_sel_ship == SHIP_CR) ? "C" : "P");
+                        7'd22: txt_char = (r_sel_ship == SHIP_CR) ? "R" : "B";
                         default: txt_char = " ";
                     endcase
                 end else if ((c8 >= 7'd32) && (c8 <= 7'd48)) begin
                     txt_color = COL_CYAN;
+                    // "[SW4/R] ROTATE"
                     case (c8)
-                        7'd33: txt_char = "["; 7'd34: txt_char = "R"; 7'd35: txt_char = "]";
-                        7'd37: txt_char = "R"; 7'd38: txt_char = "O"; 7'd39: txt_char = "T";
-                        7'd40: txt_char = "A"; 7'd41: txt_char = "T"; 7'd42: txt_char = "E";
-                        7'd44: txt_char = "9"; 7'd45: txt_char = "0"; default: txt_char = " ";
+                        7'd33: txt_char = "["; 7'd34: txt_char = "S"; 7'd35: txt_char = "W";
+                        7'd36: txt_char = "4"; 7'd37: txt_char = "/"; 7'd38: txt_char = "R";
+                        7'd39: txt_char = "]"; 7'd41: txt_char = "R"; 7'd42: txt_char = "O";
+                        7'd43: txt_char = "T"; 7'd44: txt_char = "A"; 7'd45: txt_char = "T";
+                        7'd46: txt_char = "E"; default: txt_char = " ";
                     endcase
                 end else if ((c8 >= 7'd54) && (c8 <= 7'd72)) begin
                     txt_color = r_local_ready ? COL_WHITE : COL_GREEN;
@@ -643,11 +666,13 @@ module vga_hud_text #(
                             7'd69: txt_char = "!"; default: txt_char = " ";
                         endcase
                     end else begin
+                        // "[BTNC/SPC] READY"
                         case (c8)
-                            7'd56: txt_char = "["; 7'd57: txt_char = "S"; 7'd58: txt_char = "P"; 7'd59: txt_char = "A";
-                            7'd60: txt_char = "C"; 7'd61: txt_char = "E"; 7'd62: txt_char = "]"; 7'd64: txt_char = "R";
-                            7'd65: txt_char = "E"; 7'd66: txt_char = "A"; 7'd67: txt_char = "D"; 7'd68: txt_char = "Y";
-                            default: txt_char = " ";
+                            7'd55: txt_char = "["; 7'd56: txt_char = "B"; 7'd57: txt_char = "T"; 7'd58: txt_char = "N";
+                            7'd59: txt_char = "C"; 7'd60: txt_char = "/"; 7'd61: txt_char = "S"; 7'd62: txt_char = "P";
+                            7'd63: txt_char = "C"; 7'd64: txt_char = "]";
+                            7'd66: txt_char = "R"; 7'd67: txt_char = "E"; 7'd68: txt_char = "A"; 7'd69: txt_char = "D";
+                            7'd70: txt_char = "Y"; default: txt_char = " ";
                         endcase
                     end
                 end
@@ -683,16 +708,20 @@ module vga_hud_text #(
                     endcase
                 end else begin
                     txt_color = COL_GRAY;
+                    // "BTNS:MOVE  SW5:NEXT SHIP  SW4:ROTATE  BTNC:READY"
                     case (c8)
-                        7'd18: txt_char = "W"; 7'd19: txt_char = "A"; 7'd20: txt_char = "S"; 7'd21: txt_char = "D";
-                        7'd22: txt_char = "/"; 7'd23: txt_char = "B"; 7'd24: txt_char = "T"; 7'd25: txt_char = "N";
-                        7'd26: txt_char = "/"; 7'd27: txt_char = "T"; 7'd28: txt_char = "I"; 7'd29: txt_char = "L";
-                        7'd30: txt_char = "T"; 7'd31: txt_char = ":"; 7'd33: txt_char = "M"; 7'd34: txt_char = "O";
-                        7'd35: txt_char = "V"; 7'd36: txt_char = "E";
-                        7'd41: txt_char = "S"; 7'd42: txt_char = "P"; 7'd43: txt_char = "A"; 7'd44: txt_char = "C";
-                        7'd45: txt_char = "E"; 7'd46: txt_char = "/"; 7'd47: txt_char = "B"; 7'd48: txt_char = "T";
-                        7'd49: txt_char = "N"; 7'd50: txt_char = "C"; 7'd51: txt_char = ":"; 7'd53: txt_char = "R";
-                        7'd54: txt_char = "E"; 7'd55: txt_char = "A"; 7'd56: txt_char = "D"; 7'd57: txt_char = "Y";
+                        7'd16: txt_char = "B"; 7'd17: txt_char = "T"; 7'd18: txt_char = "N"; 7'd19: txt_char = "S";
+                        7'd20: txt_char = ":"; 7'd21: txt_char = "M"; 7'd22: txt_char = "O"; 7'd23: txt_char = "V";
+                        7'd24: txt_char = "E";
+                        7'd27: txt_char = "S"; 7'd28: txt_char = "W"; 7'd29: txt_char = "5"; 7'd30: txt_char = ":";
+                        7'd31: txt_char = "N"; 7'd32: txt_char = "E"; 7'd33: txt_char = "X"; 7'd34: txt_char = "T";
+                        7'd36: txt_char = "S"; 7'd37: txt_char = "H"; 7'd38: txt_char = "I"; 7'd39: txt_char = "P";
+                        7'd42: txt_char = "S"; 7'd43: txt_char = "W"; 7'd44: txt_char = "4"; 7'd45: txt_char = ":";
+                        7'd46: txt_char = "R"; 7'd47: txt_char = "O"; 7'd48: txt_char = "T"; 7'd49: txt_char = "A";
+                        7'd50: txt_char = "T"; 7'd51: txt_char = "E";
+                        7'd54: txt_char = "B"; 7'd55: txt_char = "T"; 7'd56: txt_char = "N"; 7'd57: txt_char = "C";
+                        7'd58: txt_char = ":"; 7'd59: txt_char = "R"; 7'd60: txt_char = "E"; 7'd61: txt_char = "A";
+                        7'd62: txt_char = "D"; 7'd63: txt_char = "Y";
                         default: txt_char = " ";
                     endcase
                 end
@@ -825,17 +854,20 @@ module vga_hud_text #(
                     end
                 end else begin
                     txt_color = COL_GRAY;
+                    // "BTN/WASD:MOVE  SW5:SHIP  SW4/R:ROT  BTNC:FIRE"
                     case (c8)
-                        7'd24: txt_char = "W"; 7'd25: txt_char = "A"; 7'd26: txt_char = "S"; 7'd27: txt_char = "D";
-                        7'd28: txt_char = "/"; 7'd29: txt_char = "B"; 7'd30: txt_char = "T"; 7'd31: txt_char = "N";
-                        7'd32: txt_char = ":"; 7'd33: txt_char = "M"; 7'd34: txt_char = "O"; 7'd35: txt_char = "V";
-                        7'd36: txt_char = "E";
-                        7'd39: txt_char = "R"; 7'd40: txt_char = ":"; 7'd41: txt_char = "R"; 7'd42: txt_char = "O";
-                        7'd43: txt_char = "T";
-                        7'd46: txt_char = "S"; 7'd47: txt_char = "P"; 7'd48: txt_char = "A"; 7'd49: txt_char = "C";
-                        7'd50: txt_char = "E"; 7'd51: txt_char = "/"; 7'd52: txt_char = "C"; 7'd53: txt_char = ":";
-                        7'd54: txt_char = "O"; 7'd55: txt_char = "K"; 7'd56: txt_char = "/"; 7'd57: txt_char = "F";
-                        7'd58: txt_char = "I"; 7'd59: txt_char = "R"; 7'd60: txt_char = "E";
+                        7'd23: txt_char = "B"; 7'd24: txt_char = "T"; 7'd25: txt_char = "N"; 7'd26: txt_char = "/";
+                        7'd27: txt_char = "W"; 7'd28: txt_char = "A"; 7'd29: txt_char = "S"; 7'd30: txt_char = "D";
+                        7'd31: txt_char = ":"; 7'd32: txt_char = "M"; 7'd33: txt_char = "O"; 7'd34: txt_char = "V";
+                        7'd35: txt_char = "E";
+                        7'd38: txt_char = "S"; 7'd39: txt_char = "W"; 7'd40: txt_char = "5"; 7'd41: txt_char = ":";
+                        7'd42: txt_char = "S"; 7'd43: txt_char = "H"; 7'd44: txt_char = "I"; 7'd45: txt_char = "P";
+                        7'd48: txt_char = "S"; 7'd49: txt_char = "W"; 7'd50: txt_char = "4"; 7'd51: txt_char = "/";
+                        7'd52: txt_char = "R"; 7'd53: txt_char = ":"; 7'd54: txt_char = "R"; 7'd55: txt_char = "O";
+                        7'd56: txt_char = "T";
+                        7'd59: txt_char = "B"; 7'd60: txt_char = "T"; 7'd61: txt_char = "N"; 7'd62: txt_char = "C";
+                        7'd63: txt_char = ":"; 7'd64: txt_char = "F"; 7'd65: txt_char = "I"; 7'd66: txt_char = "R";
+                        7'd67: txt_char = "E";
                         default: txt_char = " ";
                     endcase
                 end

@@ -1,14 +1,21 @@
 `timescale 1ns / 1ps
-
-// module: adxl362_spi
-// purpose: spi mode-0 master for the nexys 4 ddr adxl362 3-axis accelerometer
-// initialises measurement mode, burst-reads x/y/z, and generates tilt and shake pulses
+//==============================================================================
+// Project      : BattleshipPlus (ES2E3 Digital Systems Design - Group O)
+// Group IDs    : 5707231, 5588504, 5697826
+// File         : rtl/io/adxl362_spi.v
+// Module       : adxl362_spi
+// Target       : Digilent Nexys 4 DDR (xc7a100tcsg324-1)
+// Clock/Reset  : 100 MHz (clk), synchronous active-low reset (rst_n)
+// Description  : SPI Mode-0 master for the on-board ADXL362 3-axis accelerometer.
+//                Configures measurement mode, burst-reads X/Y/Z at 100 Hz, and
+//                emits return-to-center tilt (PCB-aligned) and tap/shake pulses.
+//==============================================================================
 
 module adxl362_spi #(
     parameter integer CLK_HALF_DIV = 50, // 100 MHz / (2*50) = 1.0 MHz sclk
     parameter integer POLL_CYCLES = 1_000_000, // 10 ms (~100 Hz sample rate)
-    parameter integer MOVE_COOLDN = 25_000_000, // 250 ms (~4 Hz tilt repeat)
-    parameter integer SHAKE_COOLDN = 40_000_000 // 400 ms shake lockout
+    parameter integer MOVE_COOLDN = 30_000_000, // 300 ms minimum spacing between tilts
+    parameter integer SHAKE_COOLDN = 50_000_000 // 500 ms shake lockout
 )(
     input wire clk,
     input wire rst_n,
@@ -41,9 +48,13 @@ module adxl362_spi #(
     localparam [7:0] REG_POWERCTL = 8'h2D;
     localparam [7:0] VAL_MEASURE = 8'h02;
 
-    // tilt and shake thresholds (signed 8-bit, ~64 = 1g)
-    localparam signed [7:0] TILT_TH = 8'sd24; // ~0.37g (~22 deg tilt)
-    localparam [8:0] SHAKE_TH = 9'd42; // abrupt acceleration jump
+    // tilt hysteresis and shake thresholds (signed 8-bit, ~64 = 1g)
+    // requires deliberate ~32 deg tilt to fire, then return within ~15 deg to re-arm
+    localparam signed [7:0] TILT_TH = 8'sd34;
+    localparam signed [7:0] NEG_TILT_TH = -8'sd34;
+    localparam signed [7:0] TILT_REL = 8'sd16;
+    localparam signed [7:0] NEG_TILT_REL = -8'sd16;
+    localparam [8:0] SHAKE_TH = 9'd32; // crisp tap or shake jump
 
     // 2-ff synchroniser on async miso input
     (* ASYNC_REG = "TRUE" *) reg miso_m;
@@ -69,6 +80,7 @@ module adxl362_spi #(
     reg signed [7:0] rx_x_buf, rx_y_buf, rx_z_buf;
     reg signed [7:0] prev_x, prev_y, prev_z;
     reg prev_valid;
+    reg tilt_armed;
 
     reg [25:0] move_cd;
     reg [25:0] shake_cd;
@@ -106,6 +118,9 @@ module adxl362_spi #(
     wire [8:0] dz_abs = dz_s[8] ? (~dz_s + 9'd1) : dz_s;
     wire [9:0] delta_sum = {1'b0, dx_abs} + {1'b0, dy_abs} + {1'b0, dz_abs};
 
+    wire board_level = (acl_x > NEG_TILT_REL) && (acl_x < TILT_REL) &&
+                       (acl_y > NEG_TILT_REL) && (acl_y < TILT_REL);
+
     always @(posedge clk) begin
         if (!rst_n) begin
             miso_m <= 1'b0;
@@ -131,6 +146,7 @@ module adxl362_spi #(
             prev_y <= 8'sd0;
             prev_z <= 8'sd0;
             prev_valid <= 1'b0;
+            tilt_armed <= 1'b1;
             sample_valid <= 1'b0;
             move_cd <= 26'd0;
             shake_cd <= 26'd0;
@@ -280,30 +296,38 @@ module adxl362_spi #(
                 end
             endcase
 
-            // tilt and shake classifier (fires 1 cycle after sample_valid)
-            if (sample_valid) begin
+            // tilt (one-shot return-to-center, mapped to Nexys 4 DDR ADXL362 PCB axes) and shake
+            if (!tilt_en) begin
+                tilt_armed <= 1'b1;
+            end else if (sample_valid) begin
                 prev_valid <= 1'b1;
-                if (tilt_en) begin
-                    // shake takes priority over tilt
-                    if (prev_valid && (shake_cd == 26'd0) && (delta_sum >= {1'b0, SHAKE_TH})) begin
-                        shake_pulse <= 1'b1;
-                        shake_cd <= SHAKE_COOLDN - 1;
+
+                if (board_level) begin
+                    tilt_armed <= 1'b1;
+                end
+
+                // shake takes priority over tilt
+                if (prev_valid && (shake_cd == 26'd0) && (delta_sum >= {1'b0, SHAKE_TH})) begin
+                    shake_pulse <= 1'b1;
+                    shake_cd <= SHAKE_COOLDN - 1;
+                    move_cd <= MOVE_COOLDN - 1;
+                end else if (tilt_armed && (move_cd == 26'd0)) begin
+                    if (acl_x > TILT_TH) begin
+                        tilt_dn <= 1'b1;
+                        tilt_armed <= 1'b0;
                         move_cd <= MOVE_COOLDN - 1;
-                    end else if (move_cd == 26'd0) begin
-                        // pick dominant axis above deadzone
-                        if (acl_x > TILT_TH) begin
-                            tilt_rt <= 1'b1;
-                            move_cd <= MOVE_COOLDN - 1;
-                        end else if (acl_x < -TILT_TH) begin
-                            tilt_lt <= 1'b1;
-                            move_cd <= MOVE_COOLDN - 1;
-                        end else if (acl_y > TILT_TH) begin
-                            tilt_dn <= 1'b1;
-                            move_cd <= MOVE_COOLDN - 1;
-                        end else if (acl_y < -TILT_TH) begin
-                            tilt_up <= 1'b1;
-                            move_cd <= MOVE_COOLDN - 1;
-                        end
+                    end else if (acl_x < NEG_TILT_TH) begin
+                        tilt_up <= 1'b1;
+                        tilt_armed <= 1'b0;
+                        move_cd <= MOVE_COOLDN - 1;
+                    end else if (acl_y > TILT_TH) begin
+                        tilt_lt <= 1'b1;
+                        tilt_armed <= 1'b0;
+                        move_cd <= MOVE_COOLDN - 1;
+                    end else if (acl_y < NEG_TILT_TH) begin
+                        tilt_rt <= 1'b1;
+                        tilt_armed <= 1'b0;
+                        move_cd <= MOVE_COOLDN - 1;
                     end
                 end
             end
