@@ -62,6 +62,7 @@ module tb_game_3board;
     logic [39:0] m_p2_tx_pay, m_p2_rx_pay;
 
     logic m_key_start, m_key_mode, m_key_slot0, m_key_slot1, m_key_esc;
+    logic m_key_up, m_key_dn, m_key_lt, m_key_rt;
 
     logic [71:0] m_ships_flat;
     logic [5:0] m_ships_alive;
@@ -79,6 +80,9 @@ module tb_game_3board;
     logic [3:0] m_sonar_p1_col, m_sonar_p2_col;
     logic [2:0] m_sonar_p1_row, m_sonar_p2_row;
     logic m_sonar_p1_det, m_sonar_p2_det;
+    logic [3:0] m_aim_col;
+    logic [2:0] m_aim_row;
+    logic m_aim_active;
 
     baud_gen u_m_baud (
         .clk(clk_m),
@@ -204,6 +208,10 @@ module tb_game_3board;
         .key_slot0(m_key_slot0),
         .key_slot1(m_key_slot1),
         .key_esc(m_key_esc),
+        .key_up(m_key_up),
+        .key_dn(m_key_dn),
+        .key_lt(m_key_lt),
+        .key_rt(m_key_rt),
         .entropy_ext(8'h00),
         .link_p1_tx_req(m_p1_tx_req),
         .link_p1_tx_op(m_p1_tx_op),
@@ -246,7 +254,10 @@ module tb_game_3board;
         .sonar_p1_det(m_sonar_p1_det),
         .sonar_p2_col(m_sonar_p2_col),
         .sonar_p2_row(m_sonar_p2_row),
-        .sonar_p2_det(m_sonar_p2_det)
+        .sonar_p2_det(m_sonar_p2_det),
+        .aim_col(m_aim_col),
+        .aim_row(m_aim_row),
+        .aim_active(m_aim_active)
     );
 
     // board 1: slave P1 (IS_P2 = 0)
@@ -285,6 +296,7 @@ module tb_game_3board;
     logic [2:0] s1_sonar_row;
     logic s1_banner_pulse, s1_banner_active;
     logic [1:0] s1_banner_skill;
+    logic s1_resync_busy;
 
     baud_gen u_s1_baud (
         .clk(clk_s1),
@@ -408,7 +420,8 @@ module tb_game_3board;
         .sonar_det(s1_sonar_det),
         .banner_pulse(s1_banner_pulse),
         .banner_active(s1_banner_active),
-        .banner_skill(s1_banner_skill)
+        .banner_skill(s1_banner_skill),
+        .resync_busy(s1_resync_busy)
     );
 
     // board 2: slave P2 (IS_P2 = 1)
@@ -447,6 +460,7 @@ module tb_game_3board;
     logic [2:0] s2_sonar_row;
     logic s2_banner_pulse, s2_banner_active;
     logic [1:0] s2_banner_skill;
+    logic s2_resync_busy;
 
     baud_gen u_s2_baud (
         .clk(clk_s2),
@@ -570,7 +584,8 @@ module tb_game_3board;
         .sonar_det(s2_sonar_det),
         .banner_pulse(s2_banner_pulse),
         .banner_active(s2_banner_active),
-        .banner_skill(s2_banner_skill)
+        .banner_skill(s2_banner_skill),
+        .resync_busy(s2_resync_busy)
     );
 
     // continuous fog-of-war and event monitors
@@ -666,6 +681,22 @@ module tb_game_3board;
             @(posedge clk_m);
             m_key_esc <= 1'b0;
             repeat (5) @(posedge clk_m);
+        end
+    endtask
+
+    task pulse_m_aim(input string dir);
+        begin
+            @(posedge clk_m);
+            if (dir == "up") m_key_up <= 1'b1;
+            else if (dir == "dn") m_key_dn <= 1'b1;
+            else if (dir == "lt") m_key_lt <= 1'b1;
+            else if (dir == "rt") m_key_rt <= 1'b1;
+            @(posedge clk_m);
+            m_key_up <= 1'b0;
+            m_key_dn <= 1'b0;
+            m_key_lt <= 1'b0;
+            m_key_rt <= 1'b0;
+            repeat (3) @(posedge clk_m);
         end
     endtask
 
@@ -955,6 +986,10 @@ module tb_game_3board;
         m_key_slot0 = 1'b0;
         m_key_slot1 = 1'b0;
         m_key_esc = 1'b0;
+        m_key_up = 1'b0;
+        m_key_dn = 1'b0;
+        m_key_lt = 1'b0;
+        m_key_rt = 1'b0;
         s1_key_up = 1'b0;
         s1_key_dn = 1'b0;
         s1_key_lt = 1'b0;
@@ -1169,12 +1204,17 @@ module tb_game_3board;
         end
         check_3board_consistency("T4 post-healed-refire", 1);
 
-        // freeze: cast SKILL_FREEZE (currently turn == TURN_P2)
+        // freeze: Player 3 steers tactical cursor onto P2 half (col=10) then casts SKILL_FREEZE
+        while (m_aim_col < 4'd10) pulse_m_aim("rt");
+        if (!m_aim_active || m_aim_col !== 4'd10) begin
+            $error("T4: Player 3 tactical cursor move failed! act=%b col=%0d", m_aim_active, m_aim_col);
+            err_cnt++;
+        end
         u_master.u_state.slot0 = SKILL_FREEZE;
         pulse_m_slot(1'b0);
         wait_all_settled("T4 freeze cast");
-        if (!(m_freeze_p1 ^ m_freeze_p2) || s1_banner_skill !== LAST_FREEZE || s2_banner_skill !== LAST_FREEZE) begin
-            $error("T4: Freeze cast failed! f1=%b f2=%b", m_freeze_p1, m_freeze_p2);
+        if (m_freeze_p2 !== 1'b1 || m_freeze_p1 !== 1'b0 || s1_banner_skill !== LAST_FREEZE || s2_banner_skill !== LAST_FREEZE) begin
+            $error("T4: Targeted Freeze P2 cast failed! f1=%b f2=%b", m_freeze_p1, m_freeze_p2);
             err_cnt++;
         end
         check_3board_consistency("T4 post-freeze-cast", 1);
@@ -1309,6 +1349,10 @@ module tb_game_3board;
 
         // RESYNC_REQ now restores all 8 rows of shot_marks via OP_MARKS_SYNC,
         // so full 3-board consistency including shot_marks (check_marks=1) must hold
+        if (s1_resync_busy !== 1'b0) begin
+            $error("T5: s1_resync_busy stayed asserted after resync burst completed!");
+            err_cnt++;
+        end
         check_3board_consistency("T5 post-resync lockstep", 1);
         $display("[T5] PASS (Link 1 dropped, inputs frozen, state diverged, auto RESYNC_REQ restored exact lockstep)");
 
@@ -1427,10 +1471,15 @@ module tb_game_3board;
         // cut only S1->M so Master heartbeats keep s1_link_ok==1, then fire from S1
         cut_s1_to_m = 1'b1;
         pulse_s1_key("ok");
-        // wait long enough for 1 initial tx + 3 retries (~11 ms > 3*2.5 ms SIM_ACK_TO)
-        #12_000_000;
-        if (s1_fire_pending !== 1'b0) begin
-            $error("T8: Slave P1 stuck in FIRE_WAIT_RES after MAX_RETRIES drop!");
+        // 1 initial tx + 3 retries = 4 * (~0.85 ms wire + 2.5 ms SIM_ACK_TO) ~= 13.3 ms (< 15 ms guard)
+        guard = 0;
+        while (s1_fire_pending && guard < 1_500_000) begin
+            @(posedge clk_m);
+            guard++;
+        end
+        if (s1_fire_pending !== 1'b0 || s1_link_ok !== 1'b1) begin
+            $error("T8: Slave P1 stuck in FIRE_WAIT_RES after MAX_RETRIES drop! fire_pend=%b link_ok=%b",
+                   s1_fire_pending, s1_link_ok);
             err_cnt++;
         end
         // restore S1->M and confirm auto-resync + subsequent P1 fire succeeds

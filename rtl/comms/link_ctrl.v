@@ -387,8 +387,13 @@ module link_ctrl #(
                     if (pkt_tx_req) begin
                         tx_op_reg <= pkt_tx_op;
                         tx_pay_reg <= pkt_tx_pay;
-                        tx_seq_reg <= tx_seq_next;
-                        tx_seq_next <= tx_seq_next + 8'd1;
+                        if ((pkt_tx_op == OP_SYNC_STATE) || (pkt_tx_op == OP_ACK)) begin
+                            // fire-and-forget packets must not advance reliable sequence numbers
+                            tx_seq_reg <= 8'd0;
+                        end else begin
+                            tx_seq_reg <= tx_seq_next;
+                            tx_seq_next <= tx_seq_next + 8'd1;
+                        end
                         retry_cnt <= 2'd0;
                         tx_send_req <= 1'b1;
                         tx_state <= TX_SENDING;

@@ -14,6 +14,11 @@ module master_skills (
     input wire start,
     input wire [2:0] skill_type,
 
+    // player 3 (master) tactical targeting cursor (aim_en=1 directs freeze/sonar/shove/recovery)
+    input wire aim_en,
+    input wire [3:0] aim_col,
+    input wire [2:0] aim_row,
+
     // read-only snapshots from master_state
     input wire [71:0] ships_flat, // 6 x {col[3:0], row[2:0], dir[1:0], hit_mask[2:0]}
     input wire [5:0] ships_alive, // [2:0]=p1, [5:3]=p2
@@ -163,35 +168,69 @@ module master_skills (
         end
     endfunction
 
+    // player 3 (master) tactical cursor targeting overrides when aim_en == 1
+    wire aim_on_p2 = (aim_col >= P2_COL_MIN);
+
+    // check if master cursor sits on a specific ship tile
+    wire [5:0] aim_hits_ship;
+    generate
+        for (g = 0; g < 6; g = g + 1) begin : gen_aim_hit
+            localparam [0:0] G_IS_BB = ((g == 0) || (g == 3)) ? 1'b1 : 1'b0;
+            assign aim_hits_ship[g] =
+                ((aim_col == seg_c0[g]) && (aim_row == seg_r0[g])) ||
+                ((aim_col == seg_c1[g]) && (aim_row == seg_r1[g])) ||
+                (G_IS_BB && (aim_col == seg_c2[g]) && (aim_row == seg_r2[g]));
+        end
+    endgenerate
+
+    wire p1_aim_ship_hit = aim_en && !aim_on_p2 && (|aim_hits_ship[2:0]);
+    wire [1:0] p1_aim_ship_idx = aim_hits_ship[0] ? SHIP_BB : (aim_hits_ship[1] ? SHIP_CR : SHIP_PB);
+    wire p2_aim_ship_hit = aim_en && aim_on_p2 && (|aim_hits_ship[5:3]);
+    wire [1:0] p2_aim_ship_idx = aim_hits_ship[3] ? SHIP_BB : (aim_hits_ship[4] ? SHIP_CR : SHIP_PB);
+
+    wire [1:0] eff_ship_p1 = p1_aim_ship_hit ? p1_aim_ship_idx : rand_ship_p1;
+    wire [1:0] eff_ship_p2 = p2_aim_ship_hit ? p2_aim_ship_idx : rand_ship_p2;
+    wire eff_frz_p2 = aim_en ? aim_on_p2 : rand_coin;
+
+    // clamped 2x2 sonar anchor from master cursor on targeted half
+    wire [3:0] aim_snr_p1_col = (aim_col > SONAR_P1_COL_MAX) ? SONAR_P1_COL_MAX : aim_col;
+    wire [3:0] aim_snr_p2_col = (aim_col > SONAR_P2_COL_MAX) ? SONAR_P2_COL_MAX : aim_col;
+    wire [2:0] aim_snr_row = (aim_row > SONAR_ROW_MAX) ? SONAR_ROW_MAX : aim_row;
+
+    wire [3:0] eff_snr_p1_col = (aim_en && aim_on_p2) ? aim_snr_p1_col : rand_sonar_p1_col;
+    wire [2:0] eff_snr_p1_row = (aim_en && aim_on_p2) ? aim_snr_row : rand_sonar_p1_row;
+    wire [3:0] eff_snr_p2_col = (aim_en && !aim_on_p2) ? aim_snr_p2_col : rand_sonar_p2_col;
+    wire [2:0] eff_snr_p2_row = (aim_en && !aim_on_p2) ? aim_snr_row : rand_sonar_p2_row;
+
     // combinational sonar detection for p1 (scans p2: 3..5) and p2 (scans p1: 0..2)
     wire p1_det_s3 = ships_alive[3] && (
-        seg_in_2x2(seg_c0[3], seg_r0[3], rand_sonar_p1_col, rand_sonar_p1_row) ||
-        seg_in_2x2(seg_c1[3], seg_r1[3], rand_sonar_p1_col, rand_sonar_p1_row) ||
-        seg_in_2x2(seg_c2[3], seg_r2[3], rand_sonar_p1_col, rand_sonar_p1_row));
+        seg_in_2x2(seg_c0[3], seg_r0[3], eff_snr_p1_col, eff_snr_p1_row) ||
+        seg_in_2x2(seg_c1[3], seg_r1[3], eff_snr_p1_col, eff_snr_p1_row) ||
+        seg_in_2x2(seg_c2[3], seg_r2[3], eff_snr_p1_col, eff_snr_p1_row));
     wire p1_det_s4 = ships_alive[4] && (
-        seg_in_2x2(seg_c0[4], seg_r0[4], rand_sonar_p1_col, rand_sonar_p1_row) ||
-        seg_in_2x2(seg_c1[4], seg_r1[4], rand_sonar_p1_col, rand_sonar_p1_row));
+        seg_in_2x2(seg_c0[4], seg_r0[4], eff_snr_p1_col, eff_snr_p1_row) ||
+        seg_in_2x2(seg_c1[4], seg_r1[4], eff_snr_p1_col, eff_snr_p1_row));
     wire p1_det_s5 = ships_alive[5] && (
-        seg_in_2x2(seg_c0[5], seg_r0[5], rand_sonar_p1_col, rand_sonar_p1_row) ||
-        seg_in_2x2(seg_c1[5], seg_r1[5], rand_sonar_p1_col, rand_sonar_p1_row));
+        seg_in_2x2(seg_c0[5], seg_r0[5], eff_snr_p1_col, eff_snr_p1_row) ||
+        seg_in_2x2(seg_c1[5], seg_r1[5], eff_snr_p1_col, eff_snr_p1_row));
     wire comb_p1_sonar_det = p1_det_s3 | p1_det_s4 | p1_det_s5;
 
     wire p2_det_s0 = ships_alive[0] && (
-        seg_in_2x2(seg_c0[0], seg_r0[0], rand_sonar_p2_col, rand_sonar_p2_row) ||
-        seg_in_2x2(seg_c1[0], seg_r1[0], rand_sonar_p2_col, rand_sonar_p2_row) ||
-        seg_in_2x2(seg_c2[0], seg_r2[0], rand_sonar_p2_col, rand_sonar_p2_row));
+        seg_in_2x2(seg_c0[0], seg_r0[0], eff_snr_p2_col, eff_snr_p2_row) ||
+        seg_in_2x2(seg_c1[0], seg_r1[0], eff_snr_p2_col, eff_snr_p2_row) ||
+        seg_in_2x2(seg_c2[0], seg_r2[0], eff_snr_p2_col, eff_snr_p2_row));
     wire p2_det_s1 = ships_alive[1] && (
-        seg_in_2x2(seg_c0[1], seg_r0[1], rand_sonar_p2_col, rand_sonar_p2_row) ||
-        seg_in_2x2(seg_c1[1], seg_r1[1], rand_sonar_p2_col, rand_sonar_p2_row));
+        seg_in_2x2(seg_c0[1], seg_r0[1], eff_snr_p2_col, eff_snr_p2_row) ||
+        seg_in_2x2(seg_c1[1], seg_r1[1], eff_snr_p2_col, eff_snr_p2_row));
     wire p2_det_s2 = ships_alive[2] && (
-        seg_in_2x2(seg_c0[2], seg_r0[2], rand_sonar_p2_col, rand_sonar_p2_row) ||
-        seg_in_2x2(seg_c1[2], seg_r1[2], rand_sonar_p2_col, rand_sonar_p2_row));
+        seg_in_2x2(seg_c0[2], seg_r0[2], eff_snr_p2_col, eff_snr_p2_row) ||
+        seg_in_2x2(seg_c1[2], seg_r1[2], eff_snr_p2_col, eff_snr_p2_row));
     wire comb_p2_sonar_det = p2_det_s0 | p2_det_s1 | p2_det_s2;
 
     // combinational recovery candidate picker for p1 and p2
-    wire [1:0] p1_r0 = rand_ship_p1;
-    wire [1:0] p1_r1 = add_mod3(rand_ship_p1, 2'd1);
-    wire [1:0] p1_r2 = add_mod3(rand_ship_p1, 2'd2);
+    wire [1:0] p1_r0 = eff_ship_p1;
+    wire [1:0] p1_r1 = add_mod3(eff_ship_p1, 2'd1);
+    wire [1:0] p1_r2 = add_mod3(eff_ship_p1, 2'd2);
 
     wire p1_dmg0 = ships_alive[p1_r0] && (shm[p1_r0] != 3'b000);
     wire p1_dmg1 = ships_alive[p1_r1] && (shm[p1_r1] != 3'b000);
@@ -201,9 +240,9 @@ module master_skills (
     wire [1:0] comb_p1_rec_idx = p1_dmg0 ? p1_r0 : (p1_dmg1 ? p1_r1 : p1_r2);
     wire [2:0] comb_p1_rec_hm = heal_one_bit(shm[comb_p1_rec_idx], rand_dir_p1, (comb_p1_rec_idx == SHIP_BB));
 
-    wire [1:0] p2_r0 = rand_ship_p2;
-    wire [1:0] p2_r1 = add_mod3(rand_ship_p2, 2'd1);
-    wire [1:0] p2_r2 = add_mod3(rand_ship_p2, 2'd2);
+    wire [1:0] p2_r0 = eff_ship_p2;
+    wire [1:0] p2_r1 = add_mod3(eff_ship_p2, 2'd1);
+    wire [1:0] p2_r2 = add_mod3(eff_ship_p2, 2'd2);
 
     wire p2_dmg0 = ships_alive[p2_r0 + 3'd3] && (shm[p2_r0 + 3'd3] != 3'b000);
     wire p2_dmg1 = ships_alive[p2_r1 + 3'd3] && (shm[p2_r1 + 3'd3] != 3'b000);
@@ -429,9 +468,9 @@ module master_skills (
                         done_skill <= skill_type;
                         case (skill_type)
                             SKILL_SHOVE: begin
-                                shv_base_ship_p1 <= rand_ship_p1;
+                                shv_base_ship_p1 <= eff_ship_p1;
                                 shv_base_dir_p1 <= rand_dir_p1;
-                                shv_base_ship_p2 <= rand_ship_p2;
+                                shv_base_ship_p2 <= eff_ship_p2;
                                 shv_base_dir_p2 <= rand_dir_p2;
                                 s_try <= 2'd0;
                                 d_try <= 2'd0;
@@ -441,7 +480,7 @@ module master_skills (
                             end
 
                             SKILL_FREEZE: begin
-                                frz_target_p2 <= rand_coin;
+                                frz_target_p2 <= eff_frz_p2;
                                 done <= 1'b1;
                             end
 
@@ -464,12 +503,12 @@ module master_skills (
                             end
 
                             SKILL_SONAR: begin
-                                snr_p1_col <= rand_sonar_p1_col;
-                                snr_p1_row <= rand_sonar_p1_row;
+                                snr_p1_col <= eff_snr_p1_col;
+                                snr_p1_row <= eff_snr_p1_row;
                                 snr_p1_det <= comb_p1_sonar_det;
 
-                                snr_p2_col <= rand_sonar_p2_col;
-                                snr_p2_row <= rand_sonar_p2_row;
+                                snr_p2_col <= eff_snr_p2_col;
+                                snr_p2_row <= eff_snr_p2_row;
                                 snr_p2_det <= comb_p2_sonar_det;
 
                                 done <= 1'b1;

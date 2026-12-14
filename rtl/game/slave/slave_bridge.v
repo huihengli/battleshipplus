@@ -4,7 +4,7 @@
 // module:  slave_bridge
 // author:  Huiheng (5697826), Kuku Dompreh (5707231)
 // purpose: packet bridge between slave_game_fsm/slave_view and link_ctrl;
-//          handles an 8-entry tx fifo, keepalive packets, and 1-cycle rx packet decoding
+//          uses sync_fifo for an 8-entry tx fifo, sends keepalives, and decodes rx packets
 
 module slave_bridge #(
     parameter integer KA_PERIOD = 20_000_000 // 200 ms keepalive at 100 MHz (0 = disabled)
@@ -89,10 +89,7 @@ module slave_bridge #(
     localparam FEED_IDLE = 1'b0;
     localparam FEED_WAIT = 1'b1; // wait 1 cycle for link_ctrl to assert tx_busy
 
-    reg [47:0] tx_mem [0:7];
-    reg [2:0] tx_wr;
-    reg [2:0] tx_rd;
-    reg [3:0] tx_cnt;
+    wire [47:0] tx_dout;
     reg feed_st;
 
     reg link_ok_d;
@@ -102,20 +99,25 @@ module slave_bridge #(
     reg [24:0] ka_cnt;
     reg ka_pend;
 
-    assign tx_empty = (tx_cnt == 4'd0);
-    assign tx_full = (tx_cnt == 4'd8);
-
-    wire do_push = !link_drop && tx_push && !tx_full;
     wire do_pop = !link_drop && (feed_st == FEED_IDLE) && !link_tx_busy && !tx_empty;
     wire do_ka = !link_drop && (feed_st == FEED_IDLE) && !link_tx_busy && tx_empty &&
                  ka_pend && link_ok && (KA_PERIOD > 0);
 
+    sync_fifo #(.DATA_W(48), .ADDR_W(3)) u_tx_fifo (
+        .clk(clk),
+        .rst_n(rst_n),
+        .flush(link_drop),
+        .push(tx_push),
+        .din({tx_op, tx_pay}),
+        .full(tx_full),
+        .pop(do_pop),
+        .dout(tx_dout),
+        .empty(tx_empty)
+    );
+
     always @(posedge clk) begin
         if (!rst_n) begin
             link_ok_d <= 1'b0;
-            tx_wr <= 3'd0;
-            tx_rd <= 3'd0;
-            tx_cnt <= 4'd0;
             feed_st <= FEED_IDLE;
             ka_cnt <= 25'd0;
             ka_pend <= 1'b0;
@@ -129,25 +131,16 @@ module slave_bridge #(
 
             if (link_drop) begin
                 // flush stale queued actions when link disconnects
-                tx_wr <= 3'd0;
-                tx_rd <= 3'd0;
-                tx_cnt <= 4'd0;
                 ka_cnt <= 25'd0;
                 ka_pend <= 1'b0;
                 if (feed_st == FEED_WAIT) begin
                     feed_st <= FEED_IDLE;
                 end
             end else begin
-                if (do_push) begin
-                    tx_mem[tx_wr] <= {tx_op, tx_pay};
-                    tx_wr <= tx_wr + 3'd1;
-                end
-
                 if (do_pop) begin
                     link_tx_req <= 1'b1;
-                    link_tx_op <= tx_mem[tx_rd][47:40];
-                    link_tx_pay <= tx_mem[tx_rd][39:0];
-                    tx_rd <= tx_rd + 3'd1;
+                    link_tx_op <= tx_dout[47:40];
+                    link_tx_pay <= tx_dout[39:0];
                     feed_st <= FEED_WAIT;
                 end else if (do_ka) begin
                     link_tx_req <= 1'b1;
@@ -157,12 +150,6 @@ module slave_bridge #(
                 end else if (feed_st == FEED_WAIT) begin
                     feed_st <= FEED_IDLE;
                 end
-
-                case ({do_push, do_pop})
-                    2'b10: tx_cnt <= tx_cnt + 4'd1;
-                    2'b01: tx_cnt <= tx_cnt - 4'd1;
-                    default: tx_cnt <= tx_cnt;
-                endcase
 
                 // keepalive counter management
                 if (!link_ok || (KA_PERIOD == 0)) begin

@@ -3,19 +3,24 @@
 
 // module:  master_game_fsm
 // author:  Antoine (5588504), Huiheng (5697826)
-// purpose: main match controller for board 3 (master);
-//          handles menu, placement, battle, turn/victory logic, skills, and resync bursts
+// purpose: main match controller for board 3 (player 3 - master);
+//          handles menu, placement validation, 2-stage pipelined battle resolution,
+//          player 3 tactical cursor, skill casting, victory reveals, and resync bursts
 
 module master_game_fsm (
     input wire clk,
     input wire rst_n,
 
-    // master ps/2 key-press pulses (1-cycle)
-    input wire key_start, // enter: start match (menu) or return to menu (victory)
+    // master control pulses (1-cycle)
+    input wire key_start, // enter / btnc: start match (menu) or return to menu (victory)
     input wire key_mode, // m / left / right: toggle timed vs unlimited in menu
-    input wire key_slot0, // '1': cast skill card in slot0 during battle
-    input wire key_slot1, // '2': cast skill card in slot1 during battle
-    input wire key_esc, // esc: soft-reset back to menu from any screen
+    input wire key_slot0, // '1' / btnu: cast skill card in slot0 during battle
+    input wire key_slot1, // '2' / btnd: cast skill card in slot1 during battle
+    input wire key_esc, // esc / btnl+btnr: soft-reset back to menu from any screen
+    input wire key_up, // player 3 tactical cursor up (battle)
+    input wire key_dn, // player 3 tactical cursor down (battle)
+    input wire key_lt, // player 3 tactical cursor left (battle)
+    input wire key_rt, // player 3 tactical cursor right (battle)
 
     // link status from link_ctrl
     input wire link_ok_p1,
@@ -161,18 +166,24 @@ module master_game_fsm (
     input wire snr_p1_det,
     input wire [3:0] snr_p2_col,
     input wire [2:0] snr_p2_row,
-    input wire snr_p2_det
+    input wire snr_p2_det,
+
+    // player 3 (master) tactical targeting cursor outputs
+    output reg [3:0] aim_col,
+    output reg [2:0] aim_row,
+    output reg aim_active
 );
 
     `include "game_defs.vh"
+
+    localparam [3:0] DEF_M_AIM_COL = 4'd7;
+    localparam [2:0] DEF_M_AIM_ROW = 3'd3;
 
     // unpack master_state ship fields and expanded segments
     wire [3:0] sc [0:5];
     wire [2:0] sr [0:5];
     wire [1:0] sdir [0:5];
     wire [2:0] shm [0:5];
-    wire [1:0] shp [0:5];
-
     wire [3:0] seg_c0 [0:5];
     wire [2:0] seg_r0 [0:5];
     wire [3:0] seg_c1 [0:5];
@@ -187,7 +198,6 @@ module master_game_fsm (
             assign sr[g] = ships_flat[g*12 + 5 +: 3];
             assign sdir[g] = ships_flat[g*12 + 3 +: 2];
             assign shm[g] = ships_flat[g*12 + 0 +: 3];
-            assign shp[g] = ships_hp_flat[g*2 +: 2];
 
             assign seg_c0[g] = ships_seg_flat[g*21 + 17 +: 4];
             assign seg_r0[g] = ships_seg_flat[g*21 + 14 +: 3];
@@ -198,17 +208,18 @@ module master_game_fsm (
         end
     endgenerate
 
-    // fsm state encoding and working registers
+    // fsm state encoding
     localparam [3:0] ST_IDLE = 4'd0;
     localparam [3:0] ST_SYNC_BCAST = 4'd1;
     localparam [3:0] ST_INIT_PLACE = 4'd2;
     localparam [3:0] ST_PLACE_CHECK = 4'd3;
-    localparam [3:0] ST_FIRE_RESOLVE = 4'd4;
-    localparam [3:0] ST_FIRE_SEND = 4'd5;
-    localparam [3:0] ST_SKILL_WAIT = 4'd6;
-    localparam [3:0] ST_SKILL_SEND = 4'd7;
-    localparam [3:0] ST_VICTORY_REV = 4'd8;
-    localparam [3:0] ST_RESYNC_BURST = 4'd9;
+    localparam [3:0] ST_FIRE_EVAL = 4'd4; // stage 1: latch hit-check result (breaks 100 MHz path)
+    localparam [3:0] ST_FIRE_RESOLVE = 4'd5; // stage 2: commit HP, victory, turn, and card charge
+    localparam [3:0] ST_FIRE_SEND = 4'd6;
+    localparam [3:0] ST_SKILL_WAIT = 4'd7;
+    localparam [3:0] ST_SKILL_SEND = 4'd8;
+    localparam [3:0] ST_VICTORY_REV = 4'd9;
+    localparam [3:0] ST_RESYNC_BURST = 4'd10;
 
     reg [3:0] fsm_st;
     reg [3:0] step_cnt;
@@ -216,7 +227,7 @@ module master_game_fsm (
 
     // latched pending skill cast so key presses during fire resolution aren't missed
     reg pend_cast_en;
-    reg pend_cast_slot; // 0 = slot0, 1 = slot1
+    reg pend_cast_slot;
     reg active_cast_slot;
 
     // latched active packet fields
@@ -227,11 +238,18 @@ module master_game_fsm (
     reg [3:0] plc_col;
     reg [2:0] plc_row;
 
-    // latched fire resolution results
+    // pipelined fire-evaluation registers (stage 1 -> stage 2)
     reg [3:0] fire_col;
     reg [2:0] fire_row;
-    reg [1:0] fire_res; // SHOT_MISS / SHOT_HIT / SHOT_SUNK
-    reg fire_was_fresh; // 1 only when shot dealt fresh damage (controls SHIP_SYNC)
+    reg eval_fresh_hit;
+    reg eval_any_hit;
+    reg [1:0] eval_hit_idx;
+    reg [2:0] eval_new_hm;
+    reg [1:0] eval_new_hp;
+
+    // latched fire broadcast results
+    reg [1:0] fire_res;
+    reg fire_was_fresh;
     reg [1:0] fire_hit_idx;
     reg [1:0] fire_new_hp;
     reg fire_ended_game;
@@ -242,6 +260,33 @@ module master_game_fsm (
     reg [1:0] send_p1_ship_idx;
     reg send_p2_ship_en;
     reg [1:0] send_p2_ship_idx;
+
+    // player 3 tactical cursor (runs independently in battle across full 14x8 grid)
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            aim_col <= DEF_M_AIM_COL;
+            aim_row <= DEF_M_AIM_ROW;
+            aim_active <= 1'b0;
+        end else if (screen == SCR_BATTLE) begin
+            if (key_up && (aim_row > ROW_MIN)) begin
+                aim_row <= aim_row - 3'd1;
+                aim_active <= 1'b1;
+            end else if (key_dn && (aim_row < ROW_MAX)) begin
+                aim_row <= aim_row + 3'd1;
+                aim_active <= 1'b1;
+            end else if (key_lt && (aim_col > P1_COL_MIN)) begin
+                aim_col <= aim_col - 4'd1;
+                aim_active <= 1'b1;
+            end else if (key_rt && (aim_col < P2_COL_MAX)) begin
+                aim_col <= aim_col + 4'd1;
+                aim_active <= 1'b1;
+            end
+        end else begin
+            aim_col <= DEF_M_AIM_COL;
+            aim_row <= DEF_M_AIM_ROW;
+            aim_active <= 1'b0;
+        end
+    end
 
     // placement candidate geometry and overlap check (used in ST_PLACE_CHECK)
     wire [1:0] plc_len_unused;
@@ -280,157 +325,47 @@ module master_game_fsm (
     wire plc_ov_a, plc_ov_b;
 
     ship_overlap u_plc_ov_a (
-        .a_c0(plc_c0),
-        .a_r0(plc_r0),
-        .a_c1(plc_c1),
-        .a_r1(plc_r1),
-        .a_c2(plc_c2),
-        .a_r2(plc_r2),
-        .a_seg2_en(plc_seg2_en),
-        .b_c0(seg_c0[plc_oa_g]),
-        .b_r0(seg_r0[plc_oa_g]),
-        .b_c1(seg_c1[plc_oa_g]),
-        .b_r1(seg_r1[plc_oa_g]),
-        .b_c2(seg_c2[plc_oa_g]),
-        .b_r2(seg_r2[plc_oa_g]),
+        .a_c0(plc_c0), .a_r0(plc_r0), .a_c1(plc_c1), .a_r1(plc_r1),
+        .a_c2(plc_c2), .a_r2(plc_r2), .a_seg2_en(plc_seg2_en),
+        .b_c0(seg_c0[plc_oa_g]), .b_r0(seg_r0[plc_oa_g]),
+        .b_c1(seg_c1[plc_oa_g]), .b_r1(seg_r1[plc_oa_g]),
+        .b_c2(seg_c2[plc_oa_g]), .b_r2(seg_r2[plc_oa_g]),
         .b_seg2_en(plc_oa_loc == SHIP_BB),
         .overlap(plc_ov_a)
     );
 
     ship_overlap u_plc_ov_b (
-        .a_c0(plc_c0),
-        .a_r0(plc_r0),
-        .a_c1(plc_c1),
-        .a_r1(plc_r1),
-        .a_c2(plc_c2),
-        .a_r2(plc_r2),
-        .a_seg2_en(plc_seg2_en),
-        .b_c0(seg_c0[plc_ob_g]),
-        .b_r0(seg_r0[plc_ob_g]),
-        .b_c1(seg_c1[plc_ob_g]),
-        .b_r1(seg_r1[plc_ob_g]),
-        .b_c2(seg_c2[plc_ob_g]),
-        .b_r2(seg_r2[plc_ob_g]),
+        .a_c0(plc_c0), .a_r0(plc_r0), .a_c1(plc_c1), .a_r1(plc_r1),
+        .a_c2(plc_c2), .a_r2(plc_r2), .a_seg2_en(plc_seg2_en),
+        .b_c0(seg_c0[plc_ob_g]), .b_r0(seg_r0[plc_ob_g]),
+        .b_c1(seg_c1[plc_ob_g]), .b_r1(seg_r1[plc_ob_g]),
+        .b_c2(seg_c2[plc_ob_g]), .b_r2(seg_r2[plc_ob_g]),
         .b_seg2_en(plc_ob_loc == SHIP_BB),
         .overlap(plc_ov_b)
     );
 
     wire plc_valid = plc_in_bounds && !plc_ov_a && !plc_ov_b;
 
-    // combinational fire hit check against the defender's 3 ships
-    wire [2:0] def_g0 = act_from_p2 ? 3'd0 : 3'd3; // defender bb
-    wire [2:0] def_g1 = act_from_p2 ? 3'd1 : 3'd4; // defender cr
-    wire [2:0] def_g2 = act_from_p2 ? 3'd2 : 3'd5; // defender pb
+    // extracted shot hit / segment resolver (stage 1)
+    wire comb_fire_fresh_hit;
+    wire comb_fire_any_hit;
+    wire [1:0] comb_fire_idx;
+    wire [2:0] comb_fire_new_hm;
+    wire [1:0] comb_fire_new_hp;
 
-    wire hit_s0_k0 = (fire_col == seg_c0[def_g0]) && (fire_row == seg_r0[def_g0]);
-    wire hit_s0_k1 = (fire_col == seg_c1[def_g0]) && (fire_row == seg_r1[def_g0]);
-    wire hit_s0_k2 = (fire_col == seg_c2[def_g0]) && (fire_row == seg_r2[def_g0]);
-
-    wire hit_s1_k0 = (fire_col == seg_c0[def_g1]) && (fire_row == seg_r0[def_g1]);
-    wire hit_s1_k1 = (fire_col == seg_c1[def_g1]) && (fire_row == seg_r1[def_g1]);
-
-    wire hit_s2_k0 = (fire_col == seg_c0[def_g2]) && (fire_row == seg_r0[def_g2]);
-    wire hit_s2_k1 = (fire_col == seg_c1[def_g2]) && (fire_row == seg_r1[def_g2]);
-
-    wire [2:0] def_hm0 = ships_flat[def_g0*12 +: 3];
-    wire [2:0] def_hm1 = ships_flat[def_g1*12 +: 3];
-    wire [2:0] def_hm2 = ships_flat[def_g2*12 +: 3];
-    wire [1:0] def_hp0 = ships_hp_flat[def_g0*2 +: 2];
-    wire [1:0] def_hp1 = ships_hp_flat[def_g1*2 +: 2];
-    wire [1:0] def_hp2 = ships_hp_flat[def_g2*2 +: 2];
-
-    reg comb_fire_fresh_hit;
-    reg comb_fire_any_hit;
-    reg [1:0] comb_fire_idx;
-    reg [2:0] comb_fire_new_hm;
-    reg [1:0] comb_fire_new_hp;
-
-    always @(*) begin
-        comb_fire_fresh_hit = 1'b0;
-        comb_fire_any_hit = 1'b0;
-        comb_fire_idx = SHIP_BB;
-        comb_fire_new_hm = 3'b000;
-        comb_fire_new_hp = 2'd0;
-
-        if (hit_s0_k0) begin
-            comb_fire_any_hit = 1'b1;
-            comb_fire_idx = SHIP_BB;
-            if (!def_hm0[0]) begin
-                comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = def_hm0 | 3'b001;
-                comb_fire_new_hp = def_hp0 - 2'd1;
-            end else begin
-                comb_fire_new_hm = def_hm0;
-                comb_fire_new_hp = def_hp0;
-            end
-        end else if (hit_s0_k1) begin
-            comb_fire_any_hit = 1'b1;
-            comb_fire_idx = SHIP_BB;
-            if (!def_hm0[1]) begin
-                comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = def_hm0 | 3'b010;
-                comb_fire_new_hp = def_hp0 - 2'd1;
-            end else begin
-                comb_fire_new_hm = def_hm0;
-                comb_fire_new_hp = def_hp0;
-            end
-        end else if (hit_s0_k2) begin
-            comb_fire_any_hit = 1'b1;
-            comb_fire_idx = SHIP_BB;
-            if (!def_hm0[2]) begin
-                comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = def_hm0 | 3'b100;
-                comb_fire_new_hp = def_hp0 - 2'd1;
-            end else begin
-                comb_fire_new_hm = def_hm0;
-                comb_fire_new_hp = def_hp0;
-            end
-        end else if (hit_s1_k0) begin
-            comb_fire_any_hit = 1'b1;
-            comb_fire_idx = SHIP_CR;
-            if (!def_hm1[0]) begin
-                comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = def_hm1 | 3'b001;
-                comb_fire_new_hp = def_hp1 - 2'd1;
-            end else begin
-                comb_fire_new_hm = def_hm1;
-                comb_fire_new_hp = def_hp1;
-            end
-        end else if (hit_s1_k1) begin
-            comb_fire_any_hit = 1'b1;
-            comb_fire_idx = SHIP_CR;
-            if (!def_hm1[1]) begin
-                comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = def_hm1 | 3'b010;
-                comb_fire_new_hp = def_hp1 - 2'd1;
-            end else begin
-                comb_fire_new_hm = def_hm1;
-                comb_fire_new_hp = def_hp1;
-            end
-        end else if (hit_s2_k0) begin
-            comb_fire_any_hit = 1'b1;
-            comb_fire_idx = SHIP_PB;
-            if (!def_hm2[0]) begin
-                comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = def_hm2 | 3'b001;
-                comb_fire_new_hp = def_hp2 - 2'd1;
-            end else begin
-                comb_fire_new_hm = def_hm2;
-                comb_fire_new_hp = def_hp2;
-            end
-        end else if (hit_s2_k1) begin
-            comb_fire_any_hit = 1'b1;
-            comb_fire_idx = SHIP_PB;
-            if (!def_hm2[1]) begin
-                comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = def_hm2 | 3'b010;
-                comb_fire_new_hp = def_hp2 - 2'd1;
-            end else begin
-                comb_fire_new_hm = def_hm2;
-                comb_fire_new_hp = def_hp2;
-            end
-        end
-    end
+    master_fire_eval u_fire_eval (
+        .act_from_p2(act_from_p2),
+        .fire_col(fire_col),
+        .fire_row(fire_row),
+        .ships_flat(ships_flat),
+        .ships_hp_flat(ships_hp_flat),
+        .ships_seg_flat(ships_seg_flat),
+        .fresh_hit(comb_fire_fresh_hit),
+        .any_hit(comb_fire_any_hit),
+        .hit_idx(comb_fire_idx),
+        .new_hmask(comb_fire_new_hm),
+        .new_hp(comb_fire_new_hp)
+    );
 
     // map 3-bit skill slot (1..4) to 2-bit last_skill banner id (0..3)
     function [1:0] skill_to_last;
@@ -446,7 +381,7 @@ module master_game_fsm (
         end
     endfunction
 
-    // combinational rx arbiter and helper conditions
+    // combinational rx arbiter and non-blocking link tx readiness
     wire pick_p2 = (p1_rx_valid && p2_rx_valid) ? rr_p2 : p2_rx_valid;
     wire [7:0] rx_op_sel = pick_p2 ? p2_rx_op : p1_rx_op;
     wire [39:0] rx_pay_sel = pick_p2 ? p2_rx_pay : p1_rx_pay;
@@ -460,23 +395,26 @@ module master_game_fsm (
     wire freeze_blocked = (pend_card == SKILL_FREEZE) && (freeze_p1 || freeze_p2);
 
     wire both_ready_now = (!act_from_p2 && plc_rdy && p2_ready) || (act_from_p2 && plc_rdy && p1_ready);
-    wire tx_ready_both = !p1_tx_full && !p2_tx_full;
+    // skip disconnected links so one unplugged cable cannot stall the other player
+    wire tx_ready_both = (!link_ok_p1 || !p1_tx_full) && (!link_ok_p2 || !p2_tx_full);
+    wire resync_link_up = act_from_p2 ? link_ok_p2 : link_ok_p1;
     wire resync_tx_ready = (!act_from_p2 && !p1_tx_full) || (act_from_p2 && !p2_tx_full);
 
-    wire [3:0] init_sidx_w = step_cnt - 4'd1; // valid when step_cnt is 1..3
+    wire [3:0] init_sidx_w = step_cnt - 4'd1;
     wire [1:0] init_sidx = init_sidx_w[1:0];
-    wire [3:0] resync_eidx_w = step_cnt - 4'd3; // valid when step_cnt is 3..5
+    wire [3:0] resync_eidx_w = step_cnt - 4'd3;
     wire [1:0] resync_eidx = resync_eidx_w[1:0];
-    wire [3:0] resync_mrow_w = step_cnt - 4'd7; // valid when step_cnt is 7..14
+    wire [3:0] resync_mrow_w = step_cnt - 4'd7;
     wire [2:0] resync_mrow = resync_mrow_w[2:0];
 
     wire [2:0] fire_gidx = act_from_p2 ? {1'b0, fire_hit_idx} : ({1'b0, fire_hit_idx} + 3'd3);
     wire [2:0] resync_own_gidx = act_from_p2 ? (step_cnt[2:0] + 3'd3) : step_cnt[2:0];
     wire [2:0] resync_en_gidx = act_from_p2 ? {1'b0, resync_eidx} : ({1'b0, resync_eidx} + 3'd3);
 
-    // combinational post-shot hp, round, victory, and turn-switch resolution
-    wire [2:0] next_p1_hp = (act_from_p2 && comb_fire_fresh_hit) ? (p1_hp - 3'd1) : p1_hp;
-    wire [2:0] next_p2_hp = (!act_from_p2 && comb_fire_fresh_hit) ? (p2_hp - 3'd1) : p2_hp;
+    // stage 2 combinational post-shot hp, round, victory, and turn-switch resolution
+    // driven from registered eval_fresh_hit so this path is cleanly decoupled from ship_geom
+    wire [2:0] next_p1_hp = (act_from_p2 && eval_fresh_hit) ? (p1_hp - 3'd1) : p1_hp;
+    wire [2:0] next_p2_hp = (!act_from_p2 && eval_fresh_hit) ? (p2_hp - 3'd1) : p2_hp;
     wire next_rhalf = ~round_half;
     wire [3:0] next_rounds = (round_limit_en && round_half && (rounds_left > 4'd0))
                              ? (rounds_left - 4'd1) : rounds_left;
@@ -506,24 +444,23 @@ module master_game_fsm (
         if (game_over) begin
             next_turn = TURN_NONE;
         end else if (!act_from_p2) begin
-            // p1 just fired -> normally p2's turn
             if (freeze_p2) begin
                 next_frz_p2 = 1'b0;
-                next_turn = TURN_P1; // p2 skipped so p1 fires again
+                next_turn = TURN_P1;
             end else begin
                 next_turn = TURN_P2;
             end
         end else begin
-            // p2 just fired -> normally p1's turn
             if (freeze_p1) begin
                 next_frz_p1 = 1'b0;
-                next_turn = TURN_P2; // p1 skipped so p2 fires again
+                next_turn = TURN_P2;
             end else begin
                 next_turn = TURN_P1;
             end
         end
     end
 
+    // main sequential match fsm
     always @(posedge clk) begin
         if (!rst_n) begin
             fsm_st <= ST_IDLE;
@@ -542,6 +479,12 @@ module master_game_fsm (
 
             fire_col <= 4'd0;
             fire_row <= 3'd0;
+            eval_fresh_hit <= 1'b0;
+            eval_any_hit <= 1'b0;
+            eval_hit_idx <= 2'd0;
+            eval_new_hm <= 3'd0;
+            eval_new_hp <= 2'd0;
+
             fire_res <= SHOT_MISS;
             fire_was_fresh <= 1'b0;
             fire_hit_idx <= 2'd0;
@@ -644,14 +587,14 @@ module master_game_fsm (
             case (fsm_st)
                 ST_IDLE: begin
                     if (key_esc) begin
-                        // soft-reset back to menu from any screen
+                        // soft-reset back to menu preserving current mode (timed vs unlimited)
                         clear_board <= 1'b1;
                         ctrl_we <= 1'b1;
                         ctrl_screen_in <= SCR_MENU;
                         ctrl_turn_in <= TURN_NONE;
                         ctrl_winner_in <= WIN_NONE;
                         ctrl_round_lim_en_in <= round_limit_en;
-                        ctrl_rounds_left_in <= DEFAULT_ROUNDS;
+                        ctrl_rounds_left_in <= round_limit_en ? DEFAULT_ROUNDS : 4'd0;
                         ctrl_round_half_in <= 1'b0;
                         ctrl_p1_ready_in <= 1'b0;
                         ctrl_p2_ready_in <= 1'b0;
@@ -707,12 +650,8 @@ module master_game_fsm (
                     end else if (p1_rx_valid || p2_rx_valid) begin
                         rr_p2 <= ~pick_p2;
                         act_from_p2 <= pick_p2;
-
-                        if (pick_p2) begin
-                            p2_rx_pop <= 1'b1;
-                        end else begin
-                            p1_rx_pop <= 1'b1;
-                        end
+                        p1_rx_pop <= !pick_p2;
+                        p2_rx_pop <= pick_p2;
 
                         case (rx_op_sel)
                             OP_RESYNC_REQ: begin
@@ -735,7 +674,7 @@ module master_game_fsm (
                                 if ((screen == SCR_BATTLE) && (fire_valid_p1 || fire_valid_p2)) begin
                                     fire_col <= rx_fire_col;
                                     fire_row <= `FIRE_ROW(rx_pay_sel);
-                                    fsm_st <= ST_FIRE_RESOLVE;
+                                    fsm_st <= ST_FIRE_EVAL;
                                 end
                             end
 
@@ -743,8 +682,6 @@ module master_game_fsm (
                         endcase
                     end else if ((screen == SCR_BATTLE) && pend_cast_en) begin
                         pend_cast_en <= 1'b0;
-
-                        // ignore empty slots or casting freeze while one is already active
                         if (pend_card_valid && !freeze_blocked) begin
                             active_cast_slot <= pend_cast_slot;
                             skill_start <= 1'b1;
@@ -754,17 +691,21 @@ module master_game_fsm (
                     end
                 end
 
-                // wait 1 cycle for master_state commit, then push SYNC_STATE to both links
+                // wait 1 cycle for master_state commit, then push SYNC_STATE to connected links
                 ST_SYNC_BCAST: begin
                     if (step_cnt == 4'd0) begin
                         step_cnt <= 4'd1;
                     end else if (tx_ready_both) begin
-                        p1_tx_push <= 1'b1;
-                        p1_tx_op <= OP_SYNC_STATE;
-                        p1_tx_pay <= sync_state_pay;
-                        p2_tx_push <= 1'b1;
-                        p2_tx_op <= OP_SYNC_STATE;
-                        p2_tx_pay <= sync_state_pay;
+                        if (link_ok_p1) begin
+                            p1_tx_push <= 1'b1;
+                            p1_tx_op <= OP_SYNC_STATE;
+                            p1_tx_pay <= sync_state_pay;
+                        end
+                        if (link_ok_p2) begin
+                            p2_tx_push <= 1'b1;
+                            p2_tx_op <= OP_SYNC_STATE;
+                            p2_tx_pay <= sync_state_pay;
+                        end
                         fsm_st <= ST_IDLE;
                     end
                 end
@@ -775,22 +716,28 @@ module master_game_fsm (
                         step_cnt <= 4'd1;
                     end else if (tx_ready_both) begin
                         if (step_cnt <= 4'd3) begin
-                            p1_tx_push <= 1'b1;
-                            p1_tx_op <= OP_SHIP_SYNC;
-                            p1_tx_pay <= `PACK_SHIP_SYNC(init_sidx, 1'b0, sdir[init_sidx], shm[init_sidx], ships_alive[init_sidx], sc[init_sidx], sr[init_sidx]);
-
-                            p2_tx_push <= 1'b1;
-                            p2_tx_op <= OP_SHIP_SYNC;
-                            p2_tx_pay <= `PACK_SHIP_SYNC(init_sidx, 1'b0, sdir[init_sidx + 3'd3], shm[init_sidx + 3'd3], ships_alive[init_sidx + 3'd3], sc[init_sidx + 3'd3], sr[init_sidx + 3'd3]);
-
+                            if (link_ok_p1) begin
+                                p1_tx_push <= 1'b1;
+                                p1_tx_op <= OP_SHIP_SYNC;
+                                p1_tx_pay <= `PACK_SHIP_SYNC(init_sidx, 1'b0, sdir[init_sidx], shm[init_sidx], ships_alive[init_sidx], sc[init_sidx], sr[init_sidx]);
+                            end
+                            if (link_ok_p2) begin
+                                p2_tx_push <= 1'b1;
+                                p2_tx_op <= OP_SHIP_SYNC;
+                                p2_tx_pay <= `PACK_SHIP_SYNC(init_sidx, 1'b0, sdir[init_sidx + 3'd3], shm[init_sidx + 3'd3], ships_alive[init_sidx + 3'd3], sc[init_sidx + 3'd3], sr[init_sidx + 3'd3]);
+                            end
                             step_cnt <= step_cnt + 4'd1;
                         end else begin
-                            p1_tx_push <= 1'b1;
-                            p1_tx_op <= OP_SYNC_STATE;
-                            p1_tx_pay <= sync_state_pay;
-                            p2_tx_push <= 1'b1;
-                            p2_tx_op <= OP_SYNC_STATE;
-                            p2_tx_pay <= sync_state_pay;
+                            if (link_ok_p1) begin
+                                p1_tx_push <= 1'b1;
+                                p1_tx_op <= OP_SYNC_STATE;
+                                p1_tx_pay <= sync_state_pay;
+                            end
+                            if (link_ok_p2) begin
+                                p2_tx_push <= 1'b1;
+                                p2_tx_op <= OP_SYNC_STATE;
+                                p2_tx_pay <= sync_state_pay;
+                            end
                             fsm_st <= ST_IDLE;
                         end
                     end
@@ -824,7 +771,6 @@ module master_game_fsm (
                         ctrl_freeze_p2_in <= 1'b0;
 
                         if (both_ready_now) begin
-                            // both ready -> lock boards and start battle
                             ctrl_screen_in <= SCR_BATTLE;
                             ctrl_turn_in <= TURN_P1;
                             ctrl_p1_ready_in <= 1'b1;
@@ -838,49 +784,54 @@ module master_game_fsm (
                         step_cnt <= 4'd0;
                         fsm_st <= ST_SYNC_BCAST;
                     end else begin
-                        // invalid placement: resync requesting slave so local view cannot diverge
                         step_cnt <= 4'd0;
                         fsm_st <= ST_RESYNC_BURST;
                     end
                 end
 
-                // resolve ACT_FIRE: damage, marks, sonar ttl, card draw, freeze, victory
+                // stage 1: register shot hit evaluation for clean 100 MHz timing closure
+                ST_FIRE_EVAL: begin
+                    eval_fresh_hit <= comb_fire_fresh_hit;
+                    eval_any_hit <= comb_fire_any_hit;
+                    eval_hit_idx <= comb_fire_idx;
+                    eval_new_hm <= comb_fire_new_hm;
+                    eval_new_hp <= comb_fire_new_hp;
+                    fsm_st <= ST_FIRE_RESOLVE;
+                end
+
+                // stage 2: commit damage, marks, sonar ttl, card draw, freeze, and victory
                 ST_FIRE_RESOLVE: begin
-                    // 1. update defender ship and shot marker (preserve MARK_HIT on already-damaged re-fire)
                     mark_we <= 1'b1;
                     mark_wcol <= fire_col;
                     mark_wrow <= fire_row;
-                    fire_was_fresh <= comb_fire_fresh_hit;
+                    fire_was_fresh <= eval_fresh_hit;
 
-                    if (comb_fire_fresh_hit) begin
+                    if (eval_fresh_hit) begin
                         mark_wval <= MARK_HIT;
-                        fire_res <= (comb_fire_new_hp == 2'd0) ? SHOT_SUNK : SHOT_HIT;
-                        fire_hit_idx <= comb_fire_idx;
-                        fire_new_hp <= comb_fire_new_hp;
+                        fire_res <= (eval_new_hp == 2'd0) ? SHOT_SUNK : SHOT_HIT;
+                        fire_hit_idx <= eval_hit_idx;
+                        fire_new_hp <= eval_new_hp;
 
                         if (act_from_p2) begin
-                            // p2 shot p1
                             p1_ship_we <= 1'b1;
-                            p1_ship_widx <= comb_fire_idx;
-                            p1_ship_wcol <= sc[comb_fire_idx];
-                            p1_ship_wrow <= sr[comb_fire_idx];
-                            p1_ship_wdir <= sdir[comb_fire_idx];
-                            p1_ship_whmask <= comb_fire_new_hm;
+                            p1_ship_widx <= eval_hit_idx;
+                            p1_ship_wcol <= sc[eval_hit_idx];
+                            p1_ship_wrow <= sr[eval_hit_idx];
+                            p1_ship_wdir <= sdir[eval_hit_idx];
+                            p1_ship_whmask <= eval_new_hm;
                         end else begin
-                            // p1 shot p2
                             p2_ship_we <= 1'b1;
-                            p2_ship_widx <= comb_fire_idx;
-                            p2_ship_wcol <= sc[comb_fire_idx + 3'd3];
-                            p2_ship_wrow <= sr[comb_fire_idx + 3'd3];
-                            p2_ship_wdir <= sdir[comb_fire_idx + 3'd3];
-                            p2_ship_whmask <= comb_fire_new_hm;
+                            p2_ship_widx <= eval_hit_idx;
+                            p2_ship_wcol <= sc[eval_hit_idx + 3'd3];
+                            p2_ship_wrow <= sr[eval_hit_idx + 3'd3];
+                            p2_ship_wdir <= sdir[eval_hit_idx + 3'd3];
+                            p2_ship_whmask <= eval_new_hm;
                         end
-                    end else if (comb_fire_any_hit) begin
-                        // re-fire on already-damaged/sunk ship tile: preserve MARK_HIT, no extra damage
+                    end else if (eval_any_hit) begin
                         mark_wval <= MARK_HIT;
-                        fire_res <= (comb_fire_new_hp == 2'd0) ? SHOT_SUNK : SHOT_HIT;
-                        fire_hit_idx <= comb_fire_idx;
-                        fire_new_hp <= comb_fire_new_hp;
+                        fire_res <= (eval_new_hp == 2'd0) ? SHOT_SUNK : SHOT_HIT;
+                        fire_hit_idx <= eval_hit_idx;
+                        fire_new_hp <= eval_new_hp;
                     end else begin
                         mark_wval <= MARK_MISS;
                         fire_res <= SHOT_MISS;
@@ -888,7 +839,6 @@ module master_game_fsm (
                         fire_new_hp <= 2'd0;
                     end
 
-                    // 2. decrement sonar ttl on every resolved move
                     if (sonar_ttl > 2'd0) begin
                         sonar_we <= 1'b1;
                         sonar_ttl_in <= sonar_ttl - 2'd1;
@@ -900,7 +850,6 @@ module master_game_fsm (
                         sonar_p2_det_in <= sonar_p2_det;
                     end
 
-                    // 3. commit combinational post-shot victory, round, turn, and freeze updates
                     ctrl_we <= 1'b1;
                     ctrl_screen_in <= game_over ? SCR_VICTORY : SCR_BATTLE;
                     ctrl_turn_in <= next_turn;
@@ -913,7 +862,6 @@ module master_game_fsm (
                     ctrl_freeze_p1_in <= next_frz_p1;
                     ctrl_freeze_p2_in <= next_frz_p2;
 
-                    // 4. master 2-slot card charging (only when >=1 slot empty and match continues)
                     if (!game_over) begin
                         skill_we <= 1'b1;
                         skill_last_in <= last_skill;
@@ -921,7 +869,6 @@ module master_game_fsm (
 
                         if ((slot0 == SKILL_EMPTY) || (slot1 == SKILL_EMPTY)) begin
                             if (charge_move_cnt == 1'b1) begin
-                                // 2nd move -> draw 1 random card into first empty slot
                                 skill_charge_cnt_in <= 1'b0;
                                 if (slot0 == SKILL_EMPTY) begin
                                     skill_slot0_in <= rand_card;
@@ -936,7 +883,6 @@ module master_game_fsm (
                                 skill_slot1_in <= slot1;
                             end
                         end else begin
-                            // both slots full -> pause charging at 0
                             skill_charge_cnt_in <= 1'b0;
                             skill_slot0_in <= slot0;
                             skill_slot1_in <= slot1;
@@ -952,39 +898,37 @@ module master_game_fsm (
                 ST_FIRE_SEND: begin
                     if (tx_ready_both) begin
                         if (step_cnt == 4'd0) begin
-                            // step 0: broadcast SHOT_RES to both players
-                            p1_tx_push <= 1'b1;
-                            p1_tx_op <= OP_SHOT_RES;
-                            p1_tx_pay <= `PACK_SHOT_RES(act_from_p2, fire_col, fire_row, fire_res, fire_hit_idx, fire_new_hp);
-
-                            p2_tx_push <= 1'b1;
-                            p2_tx_op <= OP_SHOT_RES;
-                            p2_tx_pay <= `PACK_SHOT_RES(act_from_p2, fire_col, fire_row, fire_res, fire_hit_idx, fire_new_hp);
-
+                            if (link_ok_p1) begin
+                                p1_tx_push <= 1'b1;
+                                p1_tx_op <= OP_SHOT_RES;
+                                p1_tx_pay <= `PACK_SHOT_RES(act_from_p2, fire_col, fire_row, fire_res, fire_hit_idx, fire_new_hp);
+                            end
+                            if (link_ok_p2) begin
+                                p2_tx_push <= 1'b1;
+                                p2_tx_op <= OP_SHOT_RES;
+                                p2_tx_pay <= `PACK_SHOT_RES(act_from_p2, fire_col, fire_row, fire_res, fire_hit_idx, fire_new_hp);
+                            end
                             step_cnt <= 4'd1;
                         end else if (step_cnt == 4'd1) begin
-                            // step 1: on fresh hit/sunk update victim; if sunk also reveal to attacker
                             if (fire_was_fresh) begin
                                 if (act_from_p2) begin
-                                    // p1 is victim -> own ship update
-                                    p1_tx_push <= 1'b1;
-                                    p1_tx_op <= OP_SHIP_SYNC;
-                                    p1_tx_pay <= `PACK_SHIP_SYNC(fire_hit_idx, 1'b0, sdir[fire_gidx], shm[fire_gidx], ships_alive[fire_gidx], sc[fire_gidx], sr[fire_gidx]);
-
-                                    // p2 is attacker -> only reveal if sunk
-                                    if (fire_res == SHOT_SUNK) begin
+                                    if (link_ok_p1) begin
+                                        p1_tx_push <= 1'b1;
+                                        p1_tx_op <= OP_SHIP_SYNC;
+                                        p1_tx_pay <= `PACK_SHIP_SYNC(fire_hit_idx, 1'b0, sdir[fire_gidx], shm[fire_gidx], ships_alive[fire_gidx], sc[fire_gidx], sr[fire_gidx]);
+                                    end
+                                    if ((fire_res == SHOT_SUNK) && link_ok_p2) begin
                                         p2_tx_push <= 1'b1;
                                         p2_tx_op <= OP_SHIP_SYNC;
                                         p2_tx_pay <= `PACK_SHIP_SYNC(fire_hit_idx, 1'b1, sdir[fire_gidx], shm[fire_gidx], 1'b0, sc[fire_gidx], sr[fire_gidx]);
                                     end
                                 end else begin
-                                    // p2 is victim -> own ship update
-                                    p2_tx_push <= 1'b1;
-                                    p2_tx_op <= OP_SHIP_SYNC;
-                                    p2_tx_pay <= `PACK_SHIP_SYNC(fire_hit_idx, 1'b0, sdir[fire_gidx], shm[fire_gidx], ships_alive[fire_gidx], sc[fire_gidx], sr[fire_gidx]);
-
-                                    // p1 is attacker -> only reveal if sunk
-                                    if (fire_res == SHOT_SUNK) begin
+                                    if (link_ok_p2) begin
+                                        p2_tx_push <= 1'b1;
+                                        p2_tx_op <= OP_SHIP_SYNC;
+                                        p2_tx_pay <= `PACK_SHIP_SYNC(fire_hit_idx, 1'b0, sdir[fire_gidx], shm[fire_gidx], ships_alive[fire_gidx], sc[fire_gidx], sr[fire_gidx]);
+                                    end
+                                    if ((fire_res == SHOT_SUNK) && link_ok_p1) begin
                                         p1_tx_push <= 1'b1;
                                         p1_tx_op <= OP_SHIP_SYNC;
                                         p1_tx_pay <= `PACK_SHIP_SYNC(fire_hit_idx, 1'b1, sdir[fire_gidx], shm[fire_gidx], 1'b0, sc[fire_gidx], sr[fire_gidx]);
@@ -999,13 +943,16 @@ module master_game_fsm (
                                 step_cnt <= 4'd2;
                             end
                         end else begin
-                            // step 2: broadcast updated SYNC_STATE
-                            p1_tx_push <= 1'b1;
-                            p1_tx_op <= OP_SYNC_STATE;
-                            p1_tx_pay <= sync_state_pay;
-                            p2_tx_push <= 1'b1;
-                            p2_tx_op <= OP_SYNC_STATE;
-                            p2_tx_pay <= sync_state_pay;
+                            if (link_ok_p1) begin
+                                p1_tx_push <= 1'b1;
+                                p1_tx_op <= OP_SYNC_STATE;
+                                p1_tx_pay <= sync_state_pay;
+                            end
+                            if (link_ok_p2) begin
+                                p2_tx_push <= 1'b1;
+                                p2_tx_op <= OP_SYNC_STATE;
+                                p2_tx_pay <= sync_state_pay;
+                            end
                             fsm_st <= ST_IDLE;
                         end
                     end
@@ -1014,7 +961,6 @@ module master_game_fsm (
                 // wait for master_skills to finish and commit results to master_state
                 ST_SKILL_WAIT: begin
                     if (skill_done) begin
-                        // consume cast slot and bump last_skill_seq
                         skill_we <= 1'b1;
                         skill_slot0_in <= active_cast_slot ? slot0 : SKILL_EMPTY;
                         skill_slot1_in <= active_cast_slot ? SKILL_EMPTY : slot1;
@@ -1089,7 +1035,7 @@ module master_game_fsm (
 
                             SKILL_SONAR: begin
                                 sonar_we <= 1'b1;
-                                sonar_ttl_in <= SONAR_TTL_INIT; // 2 moves (1 round)
+                                sonar_ttl_in <= SONAR_TTL_INIT;
                                 sonar_p1_col_in <= snr_p1_col;
                                 sonar_p1_row_in <= snr_p1_row;
                                 sonar_p1_det_in <= snr_p1_det;
@@ -1113,69 +1059,82 @@ module master_game_fsm (
                     end else if (tx_ready_both) begin
                         if (step_cnt == 4'd1) begin
                             if ((send_skill_type == SKILL_SHOVE) || (send_skill_type == SKILL_RECOVERY)) begin
-                                // fog-of-war: send updated ship only to its own owner (is_enemy=0)
-                                if (send_p1_ship_en) begin
+                                if (send_p1_ship_en && link_ok_p1) begin
                                     p1_tx_push <= 1'b1;
                                     p1_tx_op <= OP_SHIP_SYNC;
                                     p1_tx_pay <= `PACK_SHIP_SYNC(send_p1_ship_idx, 1'b0, sdir[send_p1_ship_idx], shm[send_p1_ship_idx], ships_alive[send_p1_ship_idx], sc[send_p1_ship_idx], sr[send_p1_ship_idx]);
                                 end
-                                if (send_p2_ship_en) begin
+                                if (send_p2_ship_en && link_ok_p2) begin
                                     p2_tx_push <= 1'b1;
                                     p2_tx_op <= OP_SHIP_SYNC;
                                     p2_tx_pay <= `PACK_SHIP_SYNC(send_p2_ship_idx, 1'b0, sdir[send_p2_ship_idx + 3'd3], shm[send_p2_ship_idx + 3'd3], ships_alive[send_p2_ship_idx + 3'd3], sc[send_p2_ship_idx + 3'd3], sr[send_p2_ship_idx + 3'd3]);
                                 end
                             end else if (send_skill_type == SKILL_SONAR) begin
-                                p1_tx_push <= 1'b1;
-                                p1_tx_op <= OP_SONAR_SYNC;
-                                p1_tx_pay <= `PACK_SONAR_SYNC(1'b1, sonar_p1_col, sonar_p1_row, sonar_p1_det);
-
-                                p2_tx_push <= 1'b1;
-                                p2_tx_op <= OP_SONAR_SYNC;
-                                p2_tx_pay <= `PACK_SONAR_SYNC(1'b1, sonar_p2_col, sonar_p2_row, sonar_p2_det);
+                                if (link_ok_p1) begin
+                                    p1_tx_push <= 1'b1;
+                                    p1_tx_op <= OP_SONAR_SYNC;
+                                    p1_tx_pay <= `PACK_SONAR_SYNC(1'b1, sonar_p1_col, sonar_p1_row, sonar_p1_det);
+                                end
+                                if (link_ok_p2) begin
+                                    p2_tx_push <= 1'b1;
+                                    p2_tx_op <= OP_SONAR_SYNC;
+                                    p2_tx_pay <= `PACK_SONAR_SYNC(1'b1, sonar_p2_col, sonar_p2_row, sonar_p2_det);
+                                end
                             end
                             step_cnt <= 4'd2;
                         end else begin
-                            p1_tx_push <= 1'b1;
-                            p1_tx_op <= OP_SYNC_STATE;
-                            p1_tx_pay <= sync_state_pay;
-                            p2_tx_push <= 1'b1;
-                            p2_tx_op <= OP_SYNC_STATE;
-                            p2_tx_pay <= sync_state_pay;
+                            if (link_ok_p1) begin
+                                p1_tx_push <= 1'b1;
+                                p1_tx_op <= OP_SYNC_STATE;
+                                p1_tx_pay <= sync_state_pay;
+                            end
+                            if (link_ok_p2) begin
+                                p2_tx_push <= 1'b1;
+                                p2_tx_op <= OP_SYNC_STATE;
+                                p2_tx_pay <= sync_state_pay;
+                            end
                             fsm_st <= ST_IDLE;
                         end
                     end
                 end
 
-                // reveal all 3 enemy ships to both players on victory, then push SYNC_STATE
+                // reveal all 3 enemy ships to connected players on victory, then push SYNC_STATE
                 ST_VICTORY_REV: begin
                     if (tx_ready_both) begin
                         if (step_cnt < 4'd3) begin
-                            p1_tx_push <= 1'b1;
-                            p1_tx_op <= OP_SHIP_SYNC;
-                            p1_tx_pay <= `PACK_SHIP_SYNC(step_cnt[1:0], 1'b1, sdir[step_cnt[2:0] + 3'd3], shm[step_cnt[2:0] + 3'd3], ships_alive[step_cnt[2:0] + 3'd3], sc[step_cnt[2:0] + 3'd3], sr[step_cnt[2:0] + 3'd3]);
-
-                            p2_tx_push <= 1'b1;
-                            p2_tx_op <= OP_SHIP_SYNC;
-                            p2_tx_pay <= `PACK_SHIP_SYNC(step_cnt[1:0], 1'b1, sdir[step_cnt[2:0]], shm[step_cnt[2:0]], ships_alive[step_cnt[2:0]], sc[step_cnt[2:0]], sr[step_cnt[2:0]]);
-
+                            if (link_ok_p1) begin
+                                p1_tx_push <= 1'b1;
+                                p1_tx_op <= OP_SHIP_SYNC;
+                                p1_tx_pay <= `PACK_SHIP_SYNC(step_cnt[1:0], 1'b1, sdir[step_cnt[2:0] + 3'd3], shm[step_cnt[2:0] + 3'd3], ships_alive[step_cnt[2:0] + 3'd3], sc[step_cnt[2:0] + 3'd3], sr[step_cnt[2:0] + 3'd3]);
+                            end
+                            if (link_ok_p2) begin
+                                p2_tx_push <= 1'b1;
+                                p2_tx_op <= OP_SHIP_SYNC;
+                                p2_tx_pay <= `PACK_SHIP_SYNC(step_cnt[1:0], 1'b1, sdir[step_cnt[2:0]], shm[step_cnt[2:0]], ships_alive[step_cnt[2:0]], sc[step_cnt[2:0]], sr[step_cnt[2:0]]);
+                            end
                             step_cnt <= step_cnt + 4'd1;
                         end else begin
-                            p1_tx_push <= 1'b1;
-                            p1_tx_op <= OP_SYNC_STATE;
-                            p1_tx_pay <= sync_state_pay;
-                            p2_tx_push <= 1'b1;
-                            p2_tx_op <= OP_SYNC_STATE;
-                            p2_tx_pay <= sync_state_pay;
+                            if (link_ok_p1) begin
+                                p1_tx_push <= 1'b1;
+                                p1_tx_op <= OP_SYNC_STATE;
+                                p1_tx_pay <= sync_state_pay;
+                            end
+                            if (link_ok_p2) begin
+                                p2_tx_push <= 1'b1;
+                                p2_tx_op <= OP_SYNC_STATE;
+                                p2_tx_pay <= sync_state_pay;
+                            end
                             fsm_st <= ST_IDLE;
                         end
                     end
                 end
 
-                // reply to RESYNC_REQ on the requesting link only (enforces fog-of-war + restores shot_marks)
+                // reply to RESYNC_REQ on the requesting link only (abort cleanly if link drops mid-burst)
                 ST_RESYNC_BURST: begin
-                    if (resync_tx_ready) begin
+                    if (!resync_link_up) begin
+                        fsm_st <= ST_IDLE;
+                    end else if (resync_tx_ready) begin
                         if (step_cnt < 4'd3) begin
-                            // own 3 ships (is_enemy=0)
                             if (!act_from_p2) begin
                                 p1_tx_push <= 1'b1;
                                 p1_tx_op <= OP_SHIP_SYNC;
@@ -1187,7 +1146,6 @@ module master_game_fsm (
                             end
                             step_cnt <= step_cnt + 4'd1;
                         end else if (step_cnt < 4'd6) begin
-                            // enemy ships: only if sunk or victory
                             if (!ships_alive[resync_en_gidx] || (screen == SCR_VICTORY)) begin
                                 if (!act_from_p2) begin
                                     p1_tx_push <= 1'b1;
@@ -1201,7 +1159,6 @@ module master_game_fsm (
                             end
                             step_cnt <= step_cnt + 4'd1;
                         end else if (step_cnt == 4'd6) begin
-                            // active sonar box (if any)
                             if (sonar_ttl > 2'd0) begin
                                 if (!act_from_p2) begin
                                     p1_tx_push <= 1'b1;
@@ -1215,7 +1172,6 @@ module master_game_fsm (
                             end
                             step_cnt <= ((screen == SCR_BATTLE) || (screen == SCR_VICTORY)) ? 4'd7 : 4'd15;
                         end else if (step_cnt < 4'd15) begin
-                            // 8 rows of shot_marks (rows 0..7) during battle/victory
                             if (!act_from_p2) begin
                                 p1_tx_push <= 1'b1;
                                 p1_tx_op <= OP_MARKS_SYNC;
@@ -1227,7 +1183,6 @@ module master_game_fsm (
                             end
                             step_cnt <= step_cnt + 4'd1;
                         end else begin
-                            // final SYNC_STATE
                             if (!act_from_p2) begin
                                 p1_tx_push <= 1'b1;
                                 p1_tx_op <= OP_SYNC_STATE;

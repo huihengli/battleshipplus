@@ -50,12 +50,9 @@ module top_loopback_test #(
         end
     end
 
-    // 2-flop sync and debounce signals for btnc
-    (* ASYNC_REG = "TRUE" *) reg btn_meta;
-    (* ASYNC_REG = "TRUE" *) reg btn_sync;
-    reg [19:0] db_cnt;
-    reg btn_clean;
-    reg btn_prev; // used for rising edge detect
+    // reusable debouncer and rising-edge pulse generator for btnc
+    wire [4:0] btn_pulse;
+    wire [4:0] btn_level_unused;
     wire tx_start;
 
     // latched bench status indicators
@@ -64,34 +61,18 @@ module top_loopback_test #(
     reg rx_seen;
     reg err_sticky;
 
-    // button synchroniser and debounce counter
-    always @(posedge clk) begin
-        if (!rst_sync_n) begin
-            btn_meta <= 1'b0;
-            btn_sync <= 1'b0;
-            db_cnt <= 20'd0;
-            btn_clean <= 1'b0;
-            btn_prev <= 1'b0;
-        end else begin
-            btn_meta <= btn_c;
-            btn_sync <= btn_meta;
-            btn_prev <= btn_clean;
-
-            if (btn_sync != btn_clean) begin
-                if (db_cnt == DEBOUNCE_MAX - 1) begin
-                    btn_clean <= btn_sync;
-                    db_cnt <= 20'd0;
-                end else begin
-                    db_cnt <= db_cnt + 20'd1;
-                end
-            end else begin
-                db_cnt <= 20'd0;
-            end
-        end
-    end
+    btn_debounce #(
+        .DEBOUNCE_MAX(DEBOUNCE_MAX)
+    ) u_btn_db (
+        .clk(clk),
+        .rst_n(rst_sync_n),
+        .btn_raw({btn_c, 4'b0000}),
+        .btn_pulse(btn_pulse),
+        .btn_level(btn_level_unused)
+    );
 
     // single-cycle pulse on button press (ignored if tx is already busy)
-    assign tx_start = btn_clean && !btn_prev && !tx_busy;
+    assign tx_start = btn_pulse[4] && !tx_busy;
 
     baud_gen u_baud (
         .clk(clk),

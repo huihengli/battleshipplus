@@ -13,12 +13,16 @@ module master_core #(
     input wire clk,
     input wire rst_n,
 
-    // master ps/2 key-press pulses (1-cycle)
+    // master control pulses (1-cycle)
     input wire key_start,
     input wire key_mode,
     input wire key_slot0,
     input wire key_slot1,
     input wire key_esc,
+    input wire key_up,
+    input wire key_dn,
+    input wire key_lt,
+    input wire key_rt,
 
     // optional external hardware entropy (e.g. spi accelerometer x^y^z, tie 0 in sim)
     input wire [7:0] entropy_ext,
@@ -69,7 +73,10 @@ module master_core #(
     output wire sonar_p1_det,
     output wire [3:0] sonar_p2_col,
     output wire [2:0] sonar_p2_row,
-    output wire sonar_p2_det
+    output wire sonar_p2_det,
+    output wire [3:0] aim_col,
+    output wire [2:0] aim_row,
+    output wire aim_active
 );
 
     // mix cycle counter into prng whenever a key or rx packet arrives
@@ -82,7 +89,9 @@ module master_core #(
         end
     end
 
-    wire prng_mix_en = key_start | key_mode | key_slot0 | key_slot1 | link_p1_rx_valid | link_p2_rx_valid;
+    wire prng_mix_en = key_start | key_mode | key_slot0 | key_slot1 |
+                       key_up | key_dn | key_lt | key_rt |
+                       link_p1_rx_valid | link_p2_rx_valid;
 
     wire [15:0] rand_val_unused;
     wire [2:0] rand_card;
@@ -249,6 +258,9 @@ module master_core #(
         .rst_n(rst_n),
         .start(skill_start),
         .skill_type(skill_type),
+        .aim_en(aim_active),
+        .aim_col(aim_col),
+        .aim_row(aim_row),
         .ships_flat(ships_flat),
         .ships_alive(ships_alive),
         .ships_seg_flat(ships_seg_flat),
@@ -350,6 +362,10 @@ module master_core #(
         .key_slot0(key_slot0),
         .key_slot1(key_slot1),
         .key_esc(key_esc),
+        .key_up(key_up),
+        .key_dn(key_dn),
+        .key_lt(key_lt),
+        .key_rt(key_rt),
         .link_ok_p1(link_ok_p1),
         .link_ok_p2(link_ok_p2),
         .p1_rx_valid(p1_rx_valid),
@@ -475,7 +491,10 @@ module master_core #(
         .snr_p1_det(snr_p1_det),
         .snr_p2_col(snr_p2_col),
         .snr_p2_row(snr_p2_row),
-        .snr_p2_det(snr_p2_det)
+        .snr_p2_det(snr_p2_det),
+        .aim_col(aim_col),
+        .aim_row(aim_row),
+        .aim_active(aim_active)
     );
 
 endmodule

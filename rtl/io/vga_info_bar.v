@@ -260,6 +260,13 @@ module vga_info_bar #(
     wire [3:0] rnd_tens = (r_rounds_left >= 4'd10) ? 4'd1 : 4'd0;
     wire [3:0] rnd_ones = (r_rounds_left >= 4'd10) ? (r_rounds_left - 4'd10) : r_rounds_left;
 
+    // explicit y-offsets to avoid implicit 10-bit to 3-bit width truncation
+    wire [9:0] dy_a1 = pix_y - 10'd8;
+    wire [9:0] dy_a1b = pix_y - 10'd12;
+    wire [9:0] dy_a2 = pix_y - 10'd29;
+    wire [9:0] dy_a3 = pix_y - 10'd48;
+    wire [9:0] dy_a4 = pix_y - 10'd67;
+
     always @(*) begin
         txt_char = 7'd32;
         txt_row = 3'd0;
@@ -271,7 +278,7 @@ module vga_info_bar #(
         if ((pix_y >= 10'd8) && (pix_y < 10'd22) && (c16 >= 6'd1) && (c16 <= 6'd15)) begin
             if ((pix_x[3:1] >= 3'd1) && (pix_x[3:1] <= 3'd5)) begin
                 txt_en = 1'b1;
-                txt_row = (pix_y - 10'd8) >> 1;
+                txt_row = dy_a1[3:1];
                 txt_col = pix_x[3:1] - 3'd1;
                 txt_color = COL_AMBER;
                 case (c16)
@@ -287,7 +294,7 @@ module vga_info_bar #(
         else if ((pix_y >= 10'd12) && (pix_y < 10'd19) && (c8 >= 7'd36) && (c8 <= 7'd67)) begin
             if ((pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
                 txt_en = 1'b1;
-                txt_row = pix_y - 10'd12;
+                txt_row = dy_a1b[2:0];
                 txt_col = pix_x[2:0] - 3'd1;
 
                 if (c8 <= 7'd49) begin
@@ -360,7 +367,7 @@ module vga_info_bar #(
         else if ((pix_y >= 10'd29) && (pix_y < 10'd36) && (c8 >= 7'd2) && (c8 <= 7'd67)) begin
             if ((pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
                 txt_en = 1'b1;
-                txt_row = pix_y - 10'd29;
+                txt_row = dy_a2[2:0];
                 txt_col = pix_x[2:0] - 3'd1;
 
                 if (c8 <= 7'd41) begin
@@ -408,7 +415,7 @@ module vga_info_bar #(
         else if ((pix_y >= 10'd48) && (pix_y < 10'd55) && (c8 >= 7'd2) && (c8 <= 7'd67)) begin
             if ((pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
                 txt_en = 1'b1;
-                txt_row = pix_y - 10'd48;
+                txt_row = dy_a3[2:0];
                 txt_col = pix_x[2:0] - 3'd1;
 
                 if (c8 <= 7'd19) begin
@@ -464,7 +471,7 @@ module vga_info_bar #(
         else if ((pix_y >= 10'd67) && (pix_y < 10'd74) && (c8 >= 7'd42) && (c8 <= 7'd66)) begin
             if ((pix_x[2:0] >= 3'd1) && (pix_x[2:0] <= 3'd5)) begin
                 txt_en = 1'b1;
-                txt_row = pix_y - 10'd67;
+                txt_row = dy_a4[2:0];
                 txt_col = pix_x[2:0] - 3'd1;
                 case (r_screen)
                     SCR_MENU: begin

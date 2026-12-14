@@ -50,21 +50,26 @@ module tb_top_3board;
     wire [6:0] m_seg, s1_seg, s2_seg;
     wire [7:0] m_an, s1_an, s2_an;
 
+    logic [4:0] m_sw = 5'b00000;
+    logic m_btn_l = 1'b0;
+    logic m_btn_r = 1'b0;
+
     top_board_master #(
         .INTERBYTE_TO(SIM_IB_TO),
         .ACK_TO(SIM_ACK_TO),
         .LINK_TO(SIM_LINK_TO),
         .HB_PERIOD(SIM_HB_PERIOD),
         .PS2_BIT_TO(SIM_PS2_TO),
+        .BTN_DB_MAX(16),
         .PRNG_SEED(32'hFACE_B00C)
     ) u_board_master (
         .clk(clk_m),
         .rst_n(rst_n),
-        .sw(5'b00000),
+        .sw(m_sw),
         .btn_u(1'b0),
         .btn_d(1'b0),
-        .btn_l(1'b0),
-        .btn_r(1'b0),
+        .btn_l(m_btn_l),
+        .btn_r(m_btn_r),
         .btn_c(1'b0),
         .ps2_clk(m_ps2_clk),
         .ps2_data(m_ps2_data),
@@ -364,16 +369,40 @@ module tb_top_3board;
             err_cnt++;
         end
 
-        // 6. master presses esc (0x76) -> soft-reset back to menu
-        $display("[TOP] Sending real PS/2 Esc on Master -> soft-reset to MENU...");
-        tap_m(8'h76);
+        // 5b. player 3 steers tactical cursor via PS/2 D (0x23) and toggles CRT/7-seg switches
+        $display("[TOP] Testing Master P3 PS/2 aim + SW2/SW3 peripherals...");
+        tap_m(8'h23); // 'D' right -> aim_col 7 -> 8
+        #5_000;
+        if (u_board_master.aim_col !== 4'd8) begin
+            $error("Master P3 tactical cursor did not move on PS/2 D: aim_col=%0d", u_board_master.aim_col);
+            err_cnt++;
+        end
+        m_sw = 5'b01100; // enable sw[2]=CRT and sw[3]=accel 7-seg telemetry
+        #2_000;
+        if (^m_seg === 1'bx || ^m_an === 1'bx) begin
+            $error("X/Z on Master 7-seg in telemetry mode: an=%b seg=%b", m_an, m_seg);
+            err_cnt++;
+        end
+        m_sw = 5'b00000;
+
+        // 6. master simultaneous BTNL+BTNR soft-reset -> returns all 3 boards to MENU without mode glitch
+        $display("[TOP] Testing Master BTNL+BTNR soft-reset -> MENU...");
+        m_btn_l = 1'b1;
+        m_btn_r = 1'b1;
+        #1_000;
+        m_btn_l = 1'b0;
+        m_btn_r = 1'b0;
         guard = 0;
         while (!(m_led[5:4] == SCR_MENU && s1_led[5:4] == SCR_MENU && s2_led[5:4] == SCR_MENU) && guard < 100_000) begin
             #100;
             guard++;
         end
         if (!(m_led[5:4] == SCR_MENU && s1_led[5:4] == SCR_MENU && s2_led[5:4] == SCR_MENU)) begin
-            $error("Esc soft-reset failed! scr=(%0d,%0d,%0d)", m_led[5:4], s1_led[5:4], s2_led[5:4]);
+            $error("BTNL+BTNR soft-reset failed! scr=(%0d,%0d,%0d)", m_led[5:4], s1_led[5:4], s2_led[5:4]);
+            err_cnt++;
+        end
+        if (m_led[3] !== 1'b1) begin
+            $error("BTNL+BTNR soft-reset glitched round_limit_en! led[3]=%b", m_led[3]);
             err_cnt++;
         end
 

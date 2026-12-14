@@ -64,7 +64,8 @@ module slave_game_fsm #(
     output reg [3:0] aim_col,
     output reg [2:0] aim_row,
     output wire fire_pending,
-    output reg place_err_pulse
+    output reg place_err_pulse,
+    output wire resync_busy
 );
 
     `include "game_defs.vh"
@@ -222,6 +223,7 @@ module slave_game_fsm #(
     reg [23:0] fire_to_cnt;
 
     assign fire_pending = (fire_st != FIRE_IDLE);
+    assign resync_busy = resync_wait_sync;
 
     wire link_rise = link_ok && !link_ok_d;
     wire rx_my_rdy = IS_P2 ? rx_p2_ready : rx_p1_ready;

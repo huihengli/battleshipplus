@@ -13,6 +13,7 @@ module tb_master_game;
     logic rst_n;
 
     logic key_start, key_mode, key_slot0, key_slot1, key_esc;
+    logic key_up, key_dn, key_lt, key_rt;
 
     // mock link_ctrl signals (short 3-cycle busy window to keep sim fast)
     logic link_p1_tx_req, link_p1_tx_busy, link_p1_rx_valid, link_ok_p1;
@@ -40,6 +41,9 @@ module tb_master_game;
     logic [3:0] sonar_p1_col, sonar_p2_col;
     logic [2:0] sonar_p1_row, sonar_p2_row;
     logic sonar_p1_det, sonar_p2_det;
+    logic [3:0] aim_col;
+    logic [2:0] aim_row;
+    logic aim_active;
 
     always #5 clk = ~clk;
 
@@ -54,6 +58,10 @@ module tb_master_game;
         .key_slot0(key_slot0),
         .key_slot1(key_slot1),
         .key_esc(key_esc),
+        .key_up(key_up),
+        .key_dn(key_dn),
+        .key_lt(key_lt),
+        .key_rt(key_rt),
         .entropy_ext(8'h00),
         .link_p1_tx_req(link_p1_tx_req),
         .link_p1_tx_op(link_p1_tx_op),
@@ -96,7 +104,10 @@ module tb_master_game;
         .sonar_p1_det(sonar_p1_det),
         .sonar_p2_col(sonar_p2_col),
         .sonar_p2_row(sonar_p2_row),
-        .sonar_p2_det(sonar_p2_det)
+        .sonar_p2_det(sonar_p2_det),
+        .aim_col(aim_col),
+        .aim_row(aim_row),
+        .aim_active(aim_active)
     );
 
     // tx busy responder, packet counters, and live fog-of-war check
@@ -200,6 +211,27 @@ module tb_master_game;
         repeat (30) @(posedge clk);
     endtask
 
+    task pulse_aim(input string dir);
+        @(posedge clk);
+        if (dir == "up") key_up <= 1'b1;
+        else if (dir == "dn") key_dn <= 1'b1;
+        else if (dir == "lt") key_lt <= 1'b1;
+        else if (dir == "rt") key_rt <= 1'b1;
+        @(posedge clk);
+        key_up <= 1'b0;
+        key_dn <= 1'b0;
+        key_lt <= 1'b0;
+        key_rt <= 1'b0;
+        repeat (2) @(posedge clk);
+    endtask
+
+    task move_aim_to(input logic [3:0] tc, input logic [2:0] tr);
+        while (aim_col < tc) pulse_aim("rt");
+        while (aim_col > tc) pulse_aim("lt");
+        while (aim_row < tr) pulse_aim("dn");
+        while (aim_row > tr) pulse_aim("up");
+    endtask
+
     task pulse_slot(input bit s1);
         @(posedge clk);
         if (s1) begin
@@ -277,6 +309,10 @@ module tb_master_game;
         key_slot0 = 1'b0;
         key_slot1 = 1'b0;
         key_esc = 1'b0;
+        key_up = 1'b0;
+        key_dn = 1'b0;
+        key_lt = 1'b0;
+        key_rt = 1'b0;
         link_p1_rx_valid = 1'b0;
         link_p1_rx_op = 8'd0;
         link_p1_rx_pay = 40'd0;
@@ -596,6 +632,57 @@ module tb_master_game;
             err_cnt++;
         end
 
+        // T3f: Player 3 tactical cursor bounds clamping and directed Freeze / Sonar targeting
+        move_aim_to(4'd0, 3'd0);
+        pulse_aim("lt");
+        pulse_aim("up");
+        if (aim_col !== 4'd0 || aim_row !== 3'd0 || aim_active !== 1'b1) begin
+            $error("T3f P3 cursor underflow clamp failed: (%0d,%0d) act=%b", aim_col, aim_row, aim_active);
+            err_cnt++;
+        end
+        move_aim_to(4'd13, 3'd7);
+        pulse_aim("rt");
+        pulse_aim("dn");
+        if (aim_col !== 4'd13 || aim_row !== 3'd7) begin
+            $error("T3f P3 cursor max clamp failed: (%0d,%0d)", aim_col, aim_row);
+            err_cnt++;
+        end
+
+        // aim on P2 half (9,2) -> Freeze deterministically freezes P2
+        move_aim_to(4'd9, 3'd2);
+        dut.u_state.slot0 = SKILL_FREEZE;
+        pulse_slot(1'b0);
+        if (freeze_p2 !== 1'b1 || freeze_p1 !== 1'b0) begin
+            $error("T3f P3 cursor-directed Freeze P2 failed: f1=%b f2=%b", freeze_p1, freeze_p2);
+            err_cnt++;
+        end
+        // consume freeze_p2 via P1 shot (turn stays P1) then P1 shot -> P2 -> P1
+        send_p1(OP_ACT_FIRE, `PACK_ACT_FIRE(4'd13, 3'd7));
+        send_p1(OP_ACT_FIRE, `PACK_ACT_FIRE(4'd13, 3'd6));
+        send_p2(OP_ACT_FIRE, `PACK_ACT_FIRE(4'd0, 3'd7));
+
+        // aim on P1 half (2,2) -> Freeze deterministically freezes P1
+        move_aim_to(4'd2, 3'd2);
+        dut.u_state.slot0 = SKILL_FREEZE;
+        pulse_slot(1'b0);
+        if (freeze_p1 !== 1'b1 || freeze_p2 !== 1'b0) begin
+            $error("T3f P3 cursor-directed Freeze P1 failed: f1=%b f2=%b", freeze_p1, freeze_p2);
+            err_cnt++;
+        end
+        // consume freeze_p1: P1 -> P2 -> (P1 skipped) P2 -> P1
+        send_p1(OP_ACT_FIRE, `PACK_ACT_FIRE(4'd13, 3'd7));
+        send_p2(OP_ACT_FIRE, `PACK_ACT_FIRE(4'd0, 3'd7));
+        send_p2(OP_ACT_FIRE, `PACK_ACT_FIRE(4'd0, 3'd6));
+
+        // aim at (8,1) -> Sonar anchors P1's 2x2 scan box at (8,1)
+        move_aim_to(4'd8, 3'd1);
+        dut.u_state.slot0 = SKILL_SONAR;
+        pulse_slot(1'b0);
+        if (sonar_p1_col !== 4'd8 || sonar_p1_row !== 3'd1) begin
+            $error("T3f P3 cursor-directed Sonar anchor failed: got (%0d,%0d), exp (8,1)", sonar_p1_col, sonar_p1_row);
+            err_cnt++;
+        end
+
         // T5a: timed mode victory for Player 3 (Master) when match is prolonged to rounds_left == 0
         prev_p1_enemy = p1_enemy_ship_cnt;
         while (screen == SCR_BATTLE) begin
@@ -652,14 +739,24 @@ module tb_master_game;
             err_cnt++;
         end
 
-        // Esc soft-reset from BATTLE
+        // Esc soft-reset from BATTLE in Unlimited mode must keep rounds_left == 0
         pulse_start(); // MENU
         pulse_start(); // PLACEMENT
         send_p1(OP_PLACE_UPD, `PACK_PLACE_UPD(SHIP_BB, DIR_E, 1'b1, 4'd1, 3'd1));
         send_p2(OP_PLACE_UPD, `PACK_PLACE_UPD(SHIP_BB, DIR_E, 1'b1, 4'd8, 3'd1));
+        // Also verify P2 is not stalled if P1 disconnects mid-battle
+        send_p1(OP_ACT_FIRE, `PACK_ACT_FIRE(4'd13, 3'd7)); // turn -> P2
+        link_ok_p1 = 1'b0;
+        send_p2(OP_ACT_FIRE, `PACK_ACT_FIRE(4'd0, 3'd7)); // must resolve even with link_ok_p1=0
+        if (turn !== TURN_P1) begin
+            $error("T5c P2 fire stalled while link_ok_p1=0: turn=%0d", turn);
+            err_cnt++;
+        end
+        link_ok_p1 = 1'b1;
+
         pulse_esc();
-        if (screen !== SCR_MENU || p1_hp !== 3'd7 || p2_hp !== 3'd7 || slot0 !== SKILL_EMPTY) begin
-            $error("T5b Esc soft-reset failed: scr=%0d", screen);
+        if (screen !== SCR_MENU || p1_hp !== 3'd7 || p2_hp !== 3'd7 || slot0 !== SKILL_EMPTY || rounds_left !== 4'd0) begin
+            $error("T5b Esc soft-reset failed: scr=%0d rnds=%0d", screen, rounds_left);
             err_cnt++;
         end
 

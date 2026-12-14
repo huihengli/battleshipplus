@@ -79,7 +79,8 @@ module slave_core #(
 
     output wire banner_pulse,
     output wire banner_active,
-    output wire [1:0] banner_skill
+    output wire [1:0] banner_skill,
+    output wire resync_busy
 );
 
     // internal bridge, view, and fsm wires
@@ -136,12 +137,6 @@ module slave_core #(
 
     wire [5:0] own_ships_hp_flat_unused;
     wire [62:0] own_ships_seg_flat;
-
-    wire last_shot_valid_unused;
-    wire last_shot_shooter_p2_unused;
-    wire [3:0] last_shot_col_unused;
-    wire [2:0] last_shot_row_unused;
-    wire [1:0] last_shot_res_unused;
 
     slave_bridge #(
         .KA_PERIOD(KA_PERIOD)
@@ -235,7 +230,6 @@ module slave_core #(
         .rx_last_skill(rx_last_skill),
         .rx_last_seq(rx_last_seq),
         .rx_shot_valid(rx_shot_valid),
-        .rx_shot_shooter_p2(rx_shot_shooter_p2),
         .rx_shot_col(rx_shot_col),
         .rx_shot_row(rx_shot_row),
         .rx_shot_res(rx_shot_res),
@@ -263,11 +257,6 @@ module slave_core #(
         .enemy_ships_alive(enemy_ships_alive),
         .enemy_ships_revealed(enemy_ships_revealed),
         .shot_marks(shot_marks),
-        .last_shot_valid(last_shot_valid_unused),
-        .last_shot_shooter_p2(last_shot_shooter_p2_unused),
-        .last_shot_col(last_shot_col_unused),
-        .last_shot_row(last_shot_row_unused),
-        .last_shot_res(last_shot_res_unused),
         .screen(screen),
         .turn(turn),
         .winner(winner),
@@ -339,7 +328,8 @@ module slave_core #(
         .aim_col(aim_col),
         .aim_row(aim_row),
         .fire_pending(fire_pending),
-        .place_err_pulse(place_err_pulse)
+        .place_err_pulse(place_err_pulse),
+        .resync_busy(resync_busy)
     );
 
 endmodule

@@ -11,7 +11,8 @@ module adxl362_spi #(
     parameter integer CLK_HALF_DIV = 50, // 100 MHz / (2*50) = 1.0 MHz sclk
     parameter integer POLL_CYCLES = 1_000_000, // 10 ms (~100 Hz sample rate)
     parameter integer MOVE_COOLDN = 30_000_000, // 300 ms minimum spacing between tilts
-    parameter integer SHAKE_COOLDN = 50_000_000 // 500 ms shake lockout
+    parameter integer SHAKE_COOLDN = 50_000_000, // 500 ms shake lockout
+    parameter integer WARMUP_SAMPLES = 5 // ~50 ms sensor settle after POWER_CTL write
 )(
     input wire clk,
     input wire rst_n,
@@ -75,7 +76,7 @@ module adxl362_spi #(
 
     reg signed [7:0] rx_x_buf, rx_y_buf, rx_z_buf;
     reg signed [7:0] prev_x, prev_y, prev_z;
-    reg prev_valid;
+    reg [2:0] warmup_cnt; // discards initial ~40 ms sensor turn-on ramp
     reg tilt_armed;
 
     reg [25:0] move_cd;
@@ -104,6 +105,9 @@ module adxl362_spi #(
     endfunction
 
     wire [2:0] last_byte = init_done ? 3'd4 : 3'd2;
+    wire [7:0] first_tx_byte = next_tx_byte(init_done, 3'd0);
+    wire [7:0] adv_tx_byte = next_tx_byte(init_done, byte_idx + 3'd1);
+    wire warmup_done = (warmup_cnt >= WARMUP_SAMPLES[2:0]);
 
     // combinational absolute deltas for shake detection
     wire signed [8:0] dx_s = {acl_x[7], acl_x} - {prev_x[7], prev_x};
@@ -141,7 +145,7 @@ module adxl362_spi #(
             prev_x <= 8'sd0;
             prev_y <= 8'sd0;
             prev_z <= 8'sd0;
-            prev_valid <= 1'b0;
+            warmup_cnt <= 3'd0;
             tilt_armed <= 1'b1;
             sample_valid <= 1'b0;
             move_cd <= 26'd0;
@@ -177,9 +181,9 @@ module adxl362_spi #(
                         wait_cnt <= 24'd0;
                         byte_idx <= 3'd0;
                         bit_idx <= 3'd7;
-                        tx_shift <= next_tx_byte(init_done, 3'd0);
+                        tx_shift <= first_tx_byte;
                         acl_csn <= 1'b0;
-                        acl_mosi <= next_tx_byte(init_done, 3'd0) >> 7;
+                        acl_mosi <= first_tx_byte[7];
                         div_cnt <= 8'd0;
                         st <= ST_CS_LOW;
                     end else begin
@@ -218,8 +222,8 @@ module adxl362_spi #(
                             end else begin
                                 byte_idx <= byte_idx + 3'd1;
                                 bit_idx <= 3'd7;
-                                tx_shift <= next_tx_byte(init_done, byte_idx + 3'd1);
-                                acl_mosi <= next_tx_byte(init_done, byte_idx + 3'd1) >> 7;
+                                tx_shift <= adv_tx_byte;
+                                acl_mosi <= adv_tx_byte[7];
                                 st <= ST_SHIFT_LO;
                             end
                         end else begin
@@ -277,9 +281,9 @@ module adxl362_spi #(
                         wait_cnt <= 24'd0;
                         byte_idx <= 3'd0;
                         bit_idx <= 3'd7;
-                        tx_shift <= next_tx_byte(init_done, 3'd0);
+                        tx_shift <= first_tx_byte;
                         acl_csn <= 1'b0;
-                        acl_mosi <= next_tx_byte(init_done, 3'd0) >> 7;
+                        acl_mosi <= first_tx_byte[7];
                         div_cnt <= 8'd0;
                         st <= ST_CS_LOW;
                     end else begin
@@ -292,18 +296,21 @@ module adxl362_spi #(
                 end
             endcase
 
+            // track sensor warmup unconditionally so enabling tilt_en later has clean prev_x/y/z
+            if (sample_valid && !warmup_done) begin
+                warmup_cnt <= warmup_cnt + 3'd1;
+            end
+
             // tilt (one-shot return-to-center, mapped to Nexys 4 DDR ADXL362 PCB axes) and shake
             if (!tilt_en) begin
                 tilt_armed <= 1'b1;
-            end else if (sample_valid) begin
-                prev_valid <= 1'b1;
-
+            end else if (sample_valid && warmup_done) begin
                 if (board_level) begin
                     tilt_armed <= 1'b1;
                 end
 
                 // shake takes priority over tilt
-                if (prev_valid && (shake_cd == 26'd0) && (delta_sum >= {1'b0, SHAKE_TH})) begin
+                if ((shake_cd == 26'd0) && (delta_sum >= {1'b0, SHAKE_TH})) begin
                     shake_pulse <= 1'b1;
                     shake_cd <= SHAKE_COOLDN - 1;
                     move_cd <= MOVE_COOLDN - 1;

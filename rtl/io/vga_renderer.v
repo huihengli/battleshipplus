@@ -503,11 +503,14 @@ module vga_renderer #(
                      ((diag_a <= 5'd1) || (diag_b <= 6'd1));
 
     wire my_turn_now = (IS_P2 && (r_turn == TURN_P2)) || (!IS_P2 && (r_turn == TURN_P1));
-    wire on_aim_tile = !VIEW_MASTER && (r_screen == SCR_BATTLE) && in_grid &&
+    // smooth 60 Hz pixel-interpolated reticle active on all 3 displays during battle
+    wire on_aim_tile = (r_screen == SCR_BATTLE) && in_grid &&
                        (pix_x >= smooth_aim_x) && (pix_x < (smooth_aim_x + 10'd32)) &&
                        (pix_y >= smooth_aim_y) && (pix_y < (smooth_aim_y + 10'd32));
-    wire [4:0] aim_lx = pix_x - smooth_aim_x;
-    wire [4:0] aim_ly = pix_y - smooth_aim_y;
+    wire [9:0] aim_lx_w = pix_x - smooth_aim_x;
+    wire [9:0] aim_ly_w = pix_y - smooth_aim_y;
+    wire [4:0] aim_lx = aim_lx_w[4:0];
+    wire [4:0] aim_ly = aim_ly_w[4:0];
     wire aim_border = on_aim_tile && (
                       (aim_lx <= 5'd1) || (aim_lx >= 5'd30) || (aim_ly <= 5'd1) || (aim_ly >= 5'd30) ||
                       ((aim_lx == 5'd15 || aim_lx == 5'd16) && (aim_ly <= 5'd5 || aim_ly >= 5'd26)) ||
@@ -548,7 +551,7 @@ module vga_renderer #(
                        ((pix_x == (GRID_X1 - 10'd1)) || (pix_y == GRID_Y0) || (pix_y == (GRID_Y1 - 10'd1)) ||
                         (p2_rdy_thick && ((pix_x == (GRID_X1 - 10'd2)) || (pix_y == (GRID_Y0 + 10'd1)) || (pix_y == (GRID_Y1 - 10'd2)))));
 
-    wire aim_ui_en = !VIEW_MASTER && (r_screen == SCR_BATTLE);
+    wire aim_ui_en = (r_screen == SCR_BATTLE);
     wire in_aim_col_hdr = aim_ui_en && (pix_y >= 10'd101) && (pix_y < 10'd115) &&
                           (pix_x >= GRID_X0) && (pix_x < GRID_X1) && (tile_col == r_aim_col);
     wire in_aim_row_hdr = aim_ui_en && (pix_y >= GRID_Y0) && (pix_y < GRID_Y1) &&
@@ -722,7 +725,7 @@ module vga_renderer #(
             // column label header strip (a..n, y = 100..115) + aim highlight
             rgb_comb = COL_BG_MARGIN;
             if (in_aim_col_hdr) begin
-                rgb_comb = (pix_y == 10'd114) ? COL_RETICLE : 12'h135;
+                rgb_comb = (pix_y == 10'd114) ? (VIEW_MASTER ? COL_THEME_M : COL_RETICLE) : 12'h135;
             end
         end else if (pix_y >= GRID_Y1) begin
             // bottom bar (y = 372..479)
@@ -845,7 +848,7 @@ module vga_renderer #(
                     end
                 end
 
-                if ((cur_mark == MARK_MISS) && miss_dot) begin
+                if ((cur_mark == MARK_MISS) && miss_dot && !tile_has_ship) begin
                     rgb_comb = COL_MARK_MISS;
                 end else if ((cur_mark == MARK_HIT) && hit_cross && !(tile_has_ship && !tile_ship_seg_dmg)) begin
                     rgb_comb = COL_MARK_HIT;
@@ -865,7 +868,9 @@ module vga_renderer #(
                 end
 
                 if (aim_border) begin
-                    rgb_comb = (my_turn_now && anim_frame[4]) ? COL_WHITE : COL_RETICLE;
+                    rgb_comb = VIEW_MASTER
+                               ? (anim_frame[4] ? COL_WHITE : COL_THEME_M)
+                               : ((my_turn_now && anim_frame[4]) ? COL_WHITE : COL_RETICLE);
                 end
 
                 if (on_divider) begin
@@ -876,7 +881,7 @@ module vga_renderer #(
             // left and right side margins + aim row highlight + freeze strips
             rgb_comb = COL_BG_MARGIN;
             if (in_aim_row_hdr) begin
-                rgb_comb = ((pix_x == 10'd86) || (pix_x == 10'd552)) ? COL_RETICLE : 12'h135;
+                rgb_comb = ((pix_x == 10'd86) || (pix_x == 10'd552)) ? (VIEW_MASTER ? COL_THEME_M : COL_RETICLE) : 12'h135;
             end
             if (on_frz_p1_strip || on_frz_p2_strip) begin
                 rgb_comb = COL_FREEZE;
@@ -888,8 +893,8 @@ module vga_renderer #(
             rgb_comb = txt_color;
         end
 
-        // sw[2] retro crt scanline mode (dim odd lines)
-        if (r_crt_mode && pix_y[0]) begin
+        // sw[2] retro crt scanline mode (dim odd lines below the mandatory 100 px info bar)
+        if (r_crt_mode && pix_y[0] && !in_info_zone) begin
             rgb_comb = {1'b0, rgb_comb[11:9], 1'b0, rgb_comb[7:5], 1'b0, rgb_comb[3:1]};
         end
     end

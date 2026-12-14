@@ -332,6 +332,7 @@ module top_board_slave #(
     wire [2:0] sonar_row;
     wire banner_pulse, banner_active;
     wire [1:0] banner_skill;
+    wire resync_busy;
 
     slave_core #(
         .IS_P2(IS_P2),
@@ -396,13 +397,15 @@ module top_board_slave #(
         .sonar_det(sonar_det),
         .banner_pulse(banner_pulse),
         .banner_active(banner_active),
-        .banner_skill(banner_skill)
+        .banner_skill(banner_skill),
+        .resync_busy(resync_busy)
     );
 
     // pwm audio sfx and 8-digit 7-segment display
     reg [1:0] prev_screen;
     reg [2:0] prev_p1_hp, prev_p2_hp;
     reg [2:0] prev_own_alive, prev_en_rev;
+    reg prev_resync_busy;
 
     always @(posedge clk_100) begin
         if (!rst_100_n) begin
@@ -411,20 +414,24 @@ module top_board_slave #(
             prev_p2_hp <= FLEET_MAX_HP;
             prev_own_alive <= 3'b111;
             prev_en_rev <= 3'b000;
+            prev_resync_busy <= 1'b0;
         end else begin
             prev_screen <= screen;
             prev_p1_hp <= p1_hp;
             prev_p2_hp <= p2_hp;
             prev_own_alive <= own_ships_alive;
             prev_en_rev <= enemy_ships_revealed;
+            prev_resync_busy <= resync_busy;
         end
     end
 
-    wire sfx_win = (screen == SCR_VICTORY) && (prev_screen != SCR_VICTORY);
-    wire sfx_sunk = (screen == SCR_BATTLE) &&
+    // suppress battle-state transition SFX during reconnect RESYNC_REQ bursts
+    wire sfx_resync_mute = resync_busy || prev_resync_busy;
+    wire sfx_win = !sfx_resync_mute && (screen == SCR_VICTORY) && (prev_screen != SCR_VICTORY);
+    wire sfx_sunk = !sfx_resync_mute && (screen == SCR_BATTLE) &&
                     (((prev_own_alive & ~own_ships_alive) != 3'd0) ||
                      ((~prev_en_rev & enemy_ships_revealed & ~enemy_ships_alive) != 3'd0));
-    wire sfx_hit = (screen == SCR_BATTLE) && ((p1_hp < prev_p1_hp) || (p2_hp < prev_p2_hp));
+    wire sfx_hit = !sfx_resync_mute && (screen == SCR_BATTLE) && ((p1_hp < prev_p1_hp) || (p2_hp < prev_p2_hp));
     // trigger miss sfx from SHOT_RES packet so misses while frozen still play
     wire sfx_miss = pkt_rx_valid && (pkt_rx_op == OP_SHOT_RES) && (`SHOT_RESULT(pkt_rx_pay) == SHOT_MISS);
     wire sfx_click = in_up | in_dn | in_lt | in_rt | in_rot | in_ok | key_sel1 | key_sel2 | key_sel3 | in_tab;

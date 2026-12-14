@@ -4,7 +4,8 @@
 // module:  master_bridge
 // author:  Huiheng (5697826), Kuku Dompreh (5707231)
 // purpose: dual-link packet bridge between master_game_fsm and two link_ctrl instances;
-//          provides per-link 16-entry tx fifos, 4-entry rx fifos, and a 100 ms SYNC_STATE heartbeat
+//          uses sync_fifo for 16-entry tx / 4-entry rx buffering, filters slave keepalives,
+//          and drives a 100 ms SYNC_STATE heartbeat on both links
 
 module master_bridge #(
     parameter integer HB_PERIOD = 10_000_000 // 100 ms at 100 MHz
@@ -58,70 +59,95 @@ module master_bridge #(
 
     `include "game_defs.vh"
 
+    localparam FEED_IDLE = 1'b0;
+    localparam FEED_WAIT = 1'b1; // wait 1 cycle for link_ctrl to assert tx_busy
+
     // periodic heartbeat timer (100 ms default)
     reg [23:0] hb_cnt;
     reg hb_p1_pend;
     reg hb_p2_pend;
-    wire hb_tick = (hb_cnt == HB_PERIOD - 1);
+    wire hb_tick = (hb_cnt == (HB_PERIOD - 1));
 
     // link 1 (p1) 16-entry tx fifo and 4-entry rx fifo
-    reg [47:0] p1_tx_mem [0:15];
-    reg [3:0] p1_tx_wr;
-    reg [3:0] p1_tx_rd;
-    reg [4:0] p1_tx_cnt;
-    reg [1:0] p1_feed_st;
+    wire [47:0] p1_tx_dout;
+    wire p1_tx_empty;
+    wire [47:0] p1_rx_dout;
+    wire p1_rx_empty;
+    wire p1_rx_full_unused;
+    reg p1_feed_st;
 
-    wire p1_tx_empty = (p1_tx_cnt == 5'd0);
-    assign p1_tx_full = (p1_tx_cnt == 5'd16);
-
-    reg [47:0] p1_rx_mem [0:3];
-    reg [1:0] p1_rx_wr;
-    reg [1:0] p1_rx_rd;
-    reg [2:0] p1_rx_cnt;
-
-    wire p1_rx_empty = (p1_rx_cnt == 3'd0);
-    wire p1_rx_full = (p1_rx_cnt == 3'd4);
-    assign p1_rx_valid = !p1_rx_empty;
-    assign p1_rx_op = p1_rx_mem[p1_rx_rd][47:40];
-    assign p1_rx_pay = p1_rx_mem[p1_rx_rd][39:0];
-
-    // link 2 (p2) 16-entry tx fifo and 4-entry rx fifo
-    reg [47:0] p2_tx_mem [0:15];
-    reg [3:0] p2_tx_wr;
-    reg [3:0] p2_tx_rd;
-    reg [4:0] p2_tx_cnt;
-    reg [1:0] p2_feed_st;
-
-    wire p2_tx_empty = (p2_tx_cnt == 5'd0);
-    assign p2_tx_full = (p2_tx_cnt == 5'd16);
-
-    reg [47:0] p2_rx_mem [0:3];
-    reg [1:0] p2_rx_wr;
-    reg [1:0] p2_rx_rd;
-    reg [2:0] p2_rx_cnt;
-
-    wire p2_rx_empty = (p2_rx_cnt == 3'd0);
-    wire p2_rx_full = (p2_rx_cnt == 3'd4);
-    assign p2_rx_valid = !p2_rx_empty;
-    assign p2_rx_op = p2_rx_mem[p2_rx_rd][47:40];
-    assign p2_rx_pay = p2_rx_mem[p2_rx_rd][39:0];
-
-    localparam [1:0] FEED_IDLE = 2'd0;
-    localparam [1:0] FEED_WAIT = 2'd1; // wait 1 cycle for link_ctrl to assert tx_busy
-
-    wire p1_do_push = p1_tx_push && !p1_tx_full;
     wire p1_do_pop = (p1_feed_st == FEED_IDLE) && !link_p1_tx_busy && !p1_tx_empty;
     wire p1_do_hb = (p1_feed_st == FEED_IDLE) && !link_p1_tx_busy && p1_tx_empty && hb_p1_pend;
+    // ignore slave keepalive OP_SYNC_STATE packets so they cannot fill the 4-entry RX FIFO
+    wire p1_rx_push = link_p1_rx_valid && (link_p1_rx_op != OP_SYNC_STATE);
 
-    wire p2_do_push = p2_tx_push && !p2_tx_full;
+    sync_fifo #(.DATA_W(48), .ADDR_W(4)) u_p1_tx_fifo (
+        .clk(clk),
+        .rst_n(rst_n),
+        .flush(1'b0),
+        .push(p1_tx_push),
+        .din({p1_tx_op, p1_tx_pay}),
+        .full(p1_tx_full),
+        .pop(p1_do_pop),
+        .dout(p1_tx_dout),
+        .empty(p1_tx_empty)
+    );
+
+    sync_fifo #(.DATA_W(48), .ADDR_W(2)) u_p1_rx_fifo (
+        .clk(clk),
+        .rst_n(rst_n),
+        .flush(1'b0),
+        .push(p1_rx_push),
+        .din({link_p1_rx_op, link_p1_rx_pay}),
+        .full(p1_rx_full_unused),
+        .pop(p1_rx_pop),
+        .dout(p1_rx_dout),
+        .empty(p1_rx_empty)
+    );
+
+    assign p1_rx_valid = !p1_rx_empty;
+    assign p1_rx_op = p1_rx_dout[47:40];
+    assign p1_rx_pay = p1_rx_dout[39:0];
+
+    // link 2 (p2) 16-entry tx fifo and 4-entry rx fifo
+    wire [47:0] p2_tx_dout;
+    wire p2_tx_empty;
+    wire [47:0] p2_rx_dout;
+    wire p2_rx_empty;
+    wire p2_rx_full_unused;
+    reg p2_feed_st;
+
     wire p2_do_pop = (p2_feed_st == FEED_IDLE) && !link_p2_tx_busy && !p2_tx_empty;
     wire p2_do_hb = (p2_feed_st == FEED_IDLE) && !link_p2_tx_busy && p2_tx_empty && hb_p2_pend;
+    wire p2_rx_push = link_p2_rx_valid && (link_p2_rx_op != OP_SYNC_STATE);
 
-    wire p1_rx_do_push = link_p1_rx_valid && !p1_rx_full;
-    wire p1_rx_do_pop = p1_rx_pop && !p1_rx_empty;
+    sync_fifo #(.DATA_W(48), .ADDR_W(4)) u_p2_tx_fifo (
+        .clk(clk),
+        .rst_n(rst_n),
+        .flush(1'b0),
+        .push(p2_tx_push),
+        .din({p2_tx_op, p2_tx_pay}),
+        .full(p2_tx_full),
+        .pop(p2_do_pop),
+        .dout(p2_tx_dout),
+        .empty(p2_tx_empty)
+    );
 
-    wire p2_rx_do_push = link_p2_rx_valid && !p2_rx_full;
-    wire p2_rx_do_pop = p2_rx_pop && !p2_rx_empty;
+    sync_fifo #(.DATA_W(48), .ADDR_W(2)) u_p2_rx_fifo (
+        .clk(clk),
+        .rst_n(rst_n),
+        .flush(1'b0),
+        .push(p2_rx_push),
+        .din({link_p2_rx_op, link_p2_rx_pay}),
+        .full(p2_rx_full_unused),
+        .pop(p2_rx_pop),
+        .dout(p2_rx_dout),
+        .empty(p2_rx_empty)
+    );
+
+    assign p2_rx_valid = !p2_rx_empty;
+    assign p2_rx_op = p2_rx_dout[47:40];
+    assign p2_rx_pay = p2_rx_dout[39:0];
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -129,29 +155,15 @@ module master_bridge #(
             hb_p1_pend <= 1'b0;
             hb_p2_pend <= 1'b0;
 
-            p1_tx_wr <= 4'd0;
-            p1_tx_rd <= 4'd0;
-            p1_tx_cnt <= 5'd0;
             p1_feed_st <= FEED_IDLE;
             link_p1_tx_req <= 1'b0;
             link_p1_tx_op <= 8'd0;
             link_p1_tx_pay <= 40'd0;
 
-            p2_tx_wr <= 4'd0;
-            p2_tx_rd <= 4'd0;
-            p2_tx_cnt <= 5'd0;
             p2_feed_st <= FEED_IDLE;
             link_p2_tx_req <= 1'b0;
             link_p2_tx_op <= 8'd0;
             link_p2_tx_pay <= 40'd0;
-
-            p1_rx_wr <= 2'd0;
-            p1_rx_rd <= 2'd0;
-            p1_rx_cnt <= 3'd0;
-
-            p2_rx_wr <= 2'd0;
-            p2_rx_rd <= 2'd0;
-            p2_rx_cnt <= 3'd0;
         end else begin
             // default 1-cycle link tx_req pulses low
             link_p1_tx_req <= 1'b0;
@@ -166,19 +178,13 @@ module master_bridge #(
                 hb_cnt <= hb_cnt + 24'd1;
             end
 
-            // link 1 tx fifo and feeder
-            if (p1_do_push) begin
-                p1_tx_mem[p1_tx_wr] <= {p1_tx_op, p1_tx_pay};
-                p1_tx_wr <= p1_tx_wr + 4'd1;
-            end
-
+            // link 1 tx feeder
             if (p1_do_pop) begin
                 link_p1_tx_req <= 1'b1;
-                link_p1_tx_op <= p1_tx_mem[p1_tx_rd][47:40];
-                link_p1_tx_pay <= p1_tx_mem[p1_tx_rd][39:0];
-                p1_tx_rd <= p1_tx_rd + 4'd1;
+                link_p1_tx_op <= p1_tx_dout[47:40];
+                link_p1_tx_pay <= p1_tx_dout[39:0];
                 p1_feed_st <= FEED_WAIT;
-                if (p1_tx_mem[p1_tx_rd][47:40] == OP_SYNC_STATE) begin
+                if (p1_tx_dout[47:40] == OP_SYNC_STATE) begin
                     hb_p1_pend <= 1'b0;
                 end
             end else if (p1_do_hb) begin
@@ -191,25 +197,13 @@ module master_bridge #(
                 p1_feed_st <= FEED_IDLE;
             end
 
-            case ({p1_do_push, p1_do_pop})
-                2'b10: p1_tx_cnt <= p1_tx_cnt + 5'd1;
-                2'b01: p1_tx_cnt <= p1_tx_cnt - 5'd1;
-                default: p1_tx_cnt <= p1_tx_cnt;
-            endcase
-
-            // link 2 tx fifo and feeder
-            if (p2_do_push) begin
-                p2_tx_mem[p2_tx_wr] <= {p2_tx_op, p2_tx_pay};
-                p2_tx_wr <= p2_tx_wr + 4'd1;
-            end
-
+            // link 2 tx feeder
             if (p2_do_pop) begin
                 link_p2_tx_req <= 1'b1;
-                link_p2_tx_op <= p2_tx_mem[p2_tx_rd][47:40];
-                link_p2_tx_pay <= p2_tx_mem[p2_tx_rd][39:0];
-                p2_tx_rd <= p2_tx_rd + 4'd1;
+                link_p2_tx_op <= p2_tx_dout[47:40];
+                link_p2_tx_pay <= p2_tx_dout[39:0];
                 p2_feed_st <= FEED_WAIT;
-                if (p2_tx_mem[p2_tx_rd][47:40] == OP_SYNC_STATE) begin
+                if (p2_tx_dout[47:40] == OP_SYNC_STATE) begin
                     hb_p2_pend <= 1'b0;
                 end
             end else if (p2_do_hb) begin
@@ -221,40 +215,6 @@ module master_bridge #(
             end else if (p2_feed_st == FEED_WAIT) begin
                 p2_feed_st <= FEED_IDLE;
             end
-
-            case ({p2_do_push, p2_do_pop})
-                2'b10: p2_tx_cnt <= p2_tx_cnt + 5'd1;
-                2'b01: p2_tx_cnt <= p2_tx_cnt - 5'd1;
-                default: p2_tx_cnt <= p2_tx_cnt;
-            endcase
-
-            // link 1 rx fifo
-            if (p1_rx_do_push) begin
-                p1_rx_mem[p1_rx_wr] <= {link_p1_rx_op, link_p1_rx_pay};
-                p1_rx_wr <= p1_rx_wr + 2'd1;
-            end
-            if (p1_rx_do_pop) begin
-                p1_rx_rd <= p1_rx_rd + 2'd1;
-            end
-            case ({p1_rx_do_push, p1_rx_do_pop})
-                2'b10: p1_rx_cnt <= p1_rx_cnt + 3'd1;
-                2'b01: p1_rx_cnt <= p1_rx_cnt - 3'd1;
-                default: p1_rx_cnt <= p1_rx_cnt;
-            endcase
-
-            // link 2 rx fifo
-            if (p2_rx_do_push) begin
-                p2_rx_mem[p2_rx_wr] <= {link_p2_rx_op, link_p2_rx_pay};
-                p2_rx_wr <= p2_rx_wr + 2'd1;
-            end
-            if (p2_rx_do_pop) begin
-                p2_rx_rd <= p2_rx_rd + 2'd1;
-            end
-            case ({p2_rx_do_push, p2_rx_do_pop})
-                2'b10: p2_rx_cnt <= p2_rx_cnt + 3'd1;
-                2'b01: p2_rx_cnt <= p2_rx_cnt - 3'd1;
-                default: p2_rx_cnt <= p2_rx_cnt;
-            endcase
         end
     end
 

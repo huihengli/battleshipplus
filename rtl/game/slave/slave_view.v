@@ -43,7 +43,6 @@ module slave_view #(
 
     // decoded SHOT_RES inputs from slave_bridge
     input wire rx_shot_valid,
-    input wire rx_shot_shooter_p2,
     input wire [3:0] rx_shot_col,
     input wire [2:0] rx_shot_row,
     input wire [1:0] rx_shot_res,
@@ -83,13 +82,6 @@ module slave_view #(
 
     // 14x8 shot marker grid (2 bits/tile, idx = row*14 + col)
     output reg [223:0] shot_marks,
-
-    // last shot feedback
-    output reg last_shot_valid,
-    output reg last_shot_shooter_p2,
-    output reg [3:0] last_shot_col,
-    output reg [2:0] last_shot_row,
-    output reg [1:0] last_shot_res,
 
     // hud fields synced from master
     output reg [1:0] screen,
@@ -215,11 +207,6 @@ module slave_view #(
             enemy_ships_revealed <= 3'b000;
 
             shot_marks <= 224'd0;
-            last_shot_valid <= 1'b0;
-            last_shot_shooter_p2 <= 1'b0;
-            last_shot_col <= 4'd0;
-            last_shot_row <= 3'd0;
-            last_shot_res <= SHOT_MISS;
 
             screen <= SCR_MENU;
             turn <= TURN_NONE;
@@ -295,11 +282,6 @@ module slave_view #(
             // SHOT_RES from master (updates marker on re-fire, preserved on shove)
             if (rx_shot_valid && (rx_shot_col < 4'd14)) begin
                 shot_marks[shot_tile_idx * 2 +: 2] <= (rx_shot_res == SHOT_MISS) ? MARK_MISS : MARK_HIT;
-                last_shot_valid <= 1'b1;
-                last_shot_shooter_p2 <= rx_shot_shooter_p2;
-                last_shot_col <= rx_shot_col;
-                last_shot_row <= rx_shot_row;
-                last_shot_res <= rx_shot_res;
             end
 
             // private SONAR_SYNC from master
@@ -362,7 +344,6 @@ module slave_view #(
 
                     enemy_ships_revealed <= 3'b000;
                     shot_marks <= 224'd0;
-                    last_shot_valid <= 1'b0;
                     sonar_valid <= 1'b0;
                     sonar_det <= 1'b0;
                     banner_active <= 1'b0;
@@ -371,7 +352,6 @@ module slave_view #(
                     // keep own_ships intact because master sends SHIP_SYNC before SYNC_STATE
                     enemy_ships_revealed <= 3'b000;
                     shot_marks <= 224'd0;
-                    last_shot_valid <= 1'b0;
                     sonar_valid <= 1'b0;
                     sonar_det <= 1'b0;
                     banner_active <= 1'b0;

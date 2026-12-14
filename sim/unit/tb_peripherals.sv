@@ -26,7 +26,8 @@ module tb_peripherals;
         .CLK_HALF_DIV(4),
         .POLL_CYCLES(40),
         .MOVE_COOLDN(20),
-        .SHAKE_COOLDN(20)
+        .SHAKE_COOLDN(20),
+        .WARMUP_SAMPLES(3)
     ) u_spi (
         .clk(clk),
         .rst_n(rst_n),
@@ -123,7 +124,7 @@ module tb_peripherals;
     reg sfx_hit = 1'b0;
     reg sfx_jam = 1'b0;
     wire aud_pwm, aud_sd;
-    pullup (aud_pwm); // models Nexys 4 DDR open-drain audio filter pull-up
+    // leave aud_pwm un-pulled so we can directly verify open-drain 1'bz / 1'b0 drive (never 1'b1)
 
     audio_sfx #(.TICK_DIV(10), .NOISE_DIV(4)) u_aud (
         .clk(clk),
@@ -170,6 +171,7 @@ module tb_peripherals;
         .led17_b(rgb17_b)
     );
 
+    reg seg_telem_mode = 1'b0;
     wire [6:0] seg;
     wire dp;
     wire [7:0] an;
@@ -177,7 +179,7 @@ module tb_peripherals;
     seven_seg_mux #(.VIEW_MASTER(1'b1), .IS_P2(1'b0)) u_7seg (
         .clk(clk),
         .rst_n(rst_n),
-        .telem_mode(1'b0),
+        .telem_mode(seg_telem_mode),
         .screen(SCR_BATTLE),
         .winner(WIN_NONE),
         .round_limit_en(1'b1),
@@ -209,12 +211,14 @@ module tb_peripherals;
     integer tilt_rt_cnt = 0;
     integer shake_cnt = 0;
     integer pwm_hi_cnt = 0;
+    integer pwm_bad_hi_cnt = 0;
     integer db_p_cnt = 0;
 
     always @(posedge clk) begin
         if (tilt_rt) tilt_rt_cnt = tilt_rt_cnt + 1;
         if (shake_pulse) shake_cnt = shake_cnt + 1;
-        if (aud_pwm) pwm_hi_cnt = pwm_hi_cnt + 1;
+        if (aud_pwm === 1'bz) pwm_hi_cnt = pwm_hi_cnt + 1;
+        if (aud_pwm === 1'b1) pwm_bad_hi_cnt = pwm_bad_hi_cnt + 1;
         if (btn_pulse[0]) db_p_cnt = db_p_cnt + 1;
     end
 
@@ -223,11 +227,16 @@ module tb_peripherals;
         repeat (5) @(posedge clk);
         rst_n = 1'b1;
 
-        // T1: wait for POWER_CTL write and first X/Y/Z burst read on a flat board
+        // T1: ADXL362 power-up warmup (z=0 -> +64) must NOT trigger a false shake_pulse
+        slave_x = 8'sd0;
+        slave_y = 8'sd0;
+        slave_z = 8'sd0;
+        @(posedge sample_valid);
         slave_x = 8'sd2;
         slave_y = -8'sd1;
         slave_z = 8'sd64;
-        @(posedge sample_valid);
+        @(posedge sample_valid); // sample 2 (warmup)
+        @(posedge sample_valid); // sample 3 (warmup complete)
         @(posedge clk);
         if (slave_powerctl !== 8'h02) begin
             $display("ERR: ADXL362 POWER_CTL expected 0x02, got 0x%02h", slave_powerctl);
@@ -235,6 +244,10 @@ module tb_peripherals;
         end
         if (acl_x !== 8'sd2 || acl_y !== -8'sd1 || acl_z !== 8'sd64) begin
             $display("ERR: ADXL362 burst read mismatch: x=%0d y=%0d z=%0d", acl_x, acl_y, acl_z);
+            err_cnt = err_cnt + 1;
+        end
+        if (shake_cnt != 0) begin
+            $display("ERR: ADXL362 power-up z=0->64 jump caused false shake_pulse (cnt=%0d)", shake_cnt);
             err_cnt = err_cnt + 1;
         end
 
@@ -284,14 +297,21 @@ module tb_peripherals;
         @(posedge clk);
         sfx_hit = 1'b0;
         repeat (80) @(posedge clk);
-        if (aud_sd !== 1'b1 || pwm_hi_cnt == 0) begin
-            $display("ERR: Expected PWM pulses when audio_en=1");
+        if (aud_sd !== 1'b1 || pwm_hi_cnt == 0 || pwm_bad_hi_cnt != 0) begin
+            $display("ERR: Expected open-drain 1'bz PWM pulses (never 1'b1): sd=%b z_cnt=%0d bad_1=%0d",
+                     aud_sd, pwm_hi_cnt, pwm_bad_hi_cnt);
             err_cnt = err_cnt + 1;
         end
 
-        // T5: 7-seg anode should be active-low one-hot with no X bits
+        // T5: 7-seg anode should be active-low one-hot with no X bits in both normal and telemetry modes
         if (^an === 1'bx || (^seg === 1'bx) || ($countones(8'(~an)) != 1)) begin
             $display("ERR: 7-seg anode not active-low one-hot: an=%b seg=%b", an, seg);
+            err_cnt = err_cnt + 1;
+        end
+        seg_telem_mode = 1'b1;
+        repeat (4) @(posedge clk);
+        if (^an === 1'bx || (^seg === 1'bx) || ($countones(8'(~an)) != 1)) begin
+            $display("ERR: 7-seg telemetry mode invalid: an=%b seg=%b", an, seg);
             err_cnt = err_cnt + 1;
         end
 

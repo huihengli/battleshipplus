@@ -122,19 +122,41 @@ module tb_uart_tx;
         send_and_check(8'h00, 1'b0);
         send_and_check(8'hFF, 1'b0);
 
-        // check tx_start ignored while busy
-        @(posedge clk);
-        tx_data <= 8'h3C;
-        tx_start <= 1'b1;
-        @(posedge clk);
-        tx_start <= 1'b0;
-        repeat (50) @(posedge clk);
-        tx_data <= 8'hEE;
-        tx_start <= 1'b1;
-        @(posedge clk);
-        tx_start <= 1'b0;
-        wait (tx_done == 1'b1);
-        repeat (20) @(posedge clk);
+        // check tx_start ignored while busy and verify 0x3C (not 0xEE) is shifted out
+        begin
+            logic [7:0] busy_got;
+            int bi;
+            fork
+                begin
+                    @(posedge clk);
+                    tx_data <= 8'h3C;
+                    tx_start <= 1'b1;
+                    @(posedge clk);
+                    tx_start <= 1'b0;
+                    repeat (50) @(posedge clk);
+                    tx_data <= 8'hEE;
+                    tx_start <= 1'b1;
+                    @(posedge clk);
+                    tx_start <= 1'b0;
+                    wait (tx_done == 1'b1);
+                end
+                begin
+                    @(negedge uart_tx);
+                    repeat (BIT_CLKS + (BIT_CLKS / 2)) @(posedge clk);
+                    for (bi = 0; bi < 8; bi++) begin
+                        busy_got[bi] = uart_tx;
+                        if (bi < 7) begin
+                            repeat (BIT_CLKS) @(posedge clk);
+                        end
+                    end
+                end
+            join
+            if (busy_got !== 8'h3C) begin
+                $error("tx_start while busy corrupted byte: got 0x%02h, exp 0x3C", busy_got);
+                err_cnt++;
+            end
+            repeat (20) @(posedge clk);
+        end
 
         if (err_cnt == 0) begin
             $display("PASS: tb_uart_tx");

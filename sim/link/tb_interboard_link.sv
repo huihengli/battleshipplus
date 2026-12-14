@@ -16,7 +16,6 @@ module tb_interboard_link;
     localparam logic [7:0] OP_RESYNC_REQ = 8'h02;
     localparam logic [7:0] OP_PLACE_UPD = 8'h10;
     localparam logic [7:0] OP_ACT_FIRE = 8'h11;
-    localparam logic [7:0] OP_ACT_SAIL = 8'h12;
     localparam logic [7:0] OP_SYNC_STATE = 8'h20;
     localparam logic [7:0] OP_SHOT_RES = 8'h21;
     localparam logic [7:0] OP_SHIP_SYNC = 8'h22;
@@ -448,7 +447,7 @@ module tb_interboard_link;
         prev_err = m_p1_err_cnt;
 
         fork
-            send_s1(OP_ACT_SAIL, 40'h00_00_00_34_68);
+            send_s1(OP_PLACE_UPD, 40'h00_00_00_34_68);
             begin
                 // wait for first 4 bytes (sync, op, seq, pay0) then corrupt 1 bit in pay1
                 rx_seen = 0;
@@ -466,7 +465,7 @@ module tb_interboard_link;
         join
         wait_s1_done("s1_tx_busy (t3)");
 
-        if (m_p1_err_cnt <= prev_err || m_p1_rx_cnt != prev_cnt + 1 || m_p1_last_op !== OP_ACT_SAIL || m_p1_last_pay !== 40'h00_00_00_34_68) begin
+        if (m_p1_err_cnt <= prev_err || m_p1_rx_cnt != prev_cnt + 1 || m_p1_last_op !== OP_PLACE_UPD || m_p1_last_pay !== 40'h00_00_00_34_68) begin
             $error("t3 crc retry failed: err_cnt=%0d rx_cnt=%0d op=0x%02h", m_p1_err_cnt, m_p1_rx_cnt, m_p1_last_op);
             err_cnt = err_cnt + 1;
         end
@@ -552,8 +551,43 @@ module tb_interboard_link;
             err_cnt = err_cnt + 1;
         end
 
+        // test 7: fire-and-forget SYNC_STATE heartbeats must NOT increment tx_seq_next
+        // (regression check for 256-packet sequence wraparound silent-drop bug)
+        begin
+            logic [7:0] seq_before;
+            int hb_i;
+            int s1_before;
+
+            seq_before = u_m_link_p1.tx_seq_next;
+            s1_before = s1_rx_cnt;
+            for (hb_i = 0; hb_i < 8; hb_i = hb_i + 1) begin
+                send_m_p1(OP_SYNC_STATE, 40'h74_63_77_E0_A1 + hb_i);
+                wait_m_p1_done("m_p1_tx_busy (t7 hb)");
+            end
+            #100_000;
+            if (u_m_link_p1.tx_seq_next !== seq_before) begin
+                $error("t7 SYNC_STATE advanced tx_seq_next: before=%0d after=%0d", seq_before, u_m_link_p1.tx_seq_next);
+                err_cnt = err_cnt + 1;
+            end
+            if (s1_rx_cnt != s1_before + 8) begin
+                $error("t7 SYNC_STATE heartbeats dropped: got %0d, exp 8", s1_rx_cnt - s1_before);
+                err_cnt = err_cnt + 1;
+            end
+
+            // subsequent reliable packet must increment seq by exactly 1 and be accepted cleanly
+            prev_cnt = s1_rx_cnt;
+            send_m_p1(OP_SHIP_SYNC, 40'h00_00_00_11_22);
+            wait_m_p1_done("m_p1_tx_busy (t7 rel)");
+            if (s1_rx_cnt != prev_cnt + 1 || s1_last_op !== OP_SHIP_SYNC ||
+                s1_last_pay !== 40'h00_00_00_11_22 || u_m_link_p1.tx_seq_next !== (seq_before + 8'd1)) begin
+                $error("t7 reliable packet after heartbeats failed: cnt=%0d op=0x%02h seq=%0d",
+                       s1_rx_cnt - prev_cnt, s1_last_op, u_m_link_p1.tx_seq_next);
+                err_cnt = err_cnt + 1;
+            end
+        end
+
         if (err_cnt == 0) begin
-            $display("PASS: tb_interboard_link (all 6 multi-board tests passed)");
+            $display("PASS: tb_interboard_link (all 7 multi-board tests passed)");
         end
         else begin
             $fatal(1, "FAIL: tb_interboard_link (%0d errors)", err_cnt);

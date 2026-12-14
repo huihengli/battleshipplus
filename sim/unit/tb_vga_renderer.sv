@@ -41,6 +41,10 @@ module tb_vga_renderer;
     wire [71:0] ships_flat = {P2_PB, P2_CR, P2_BB, P1_PB, P1_CR, P1_BB};
     wire [5:0] ships_alive = 6'b011_011;
     logic [223:0] shot_marks;
+    logic [1:0] tb_screen = SCR_BATTLE;
+    logic [1:0] tb_winner = WIN_NONE;
+    logic tb_link_ok_p1 = 1'b1;
+    logic tb_crt_mode = 1'b0;
 
     wire m_hs, m_vs, s_hs, s_vs;
     wire [3:0] m_r, m_g, m_b, s_r, s_g, s_b;
@@ -57,9 +61,9 @@ module tb_vga_renderer;
         .ships_alive(ships_alive),
         .ships_visible(6'b111_111),
         .shot_marks(shot_marks),
-        .screen(SCR_BATTLE),
+        .screen(tb_screen),
         .turn(TURN_P1),
-        .winner(WIN_NONE),
+        .winner(tb_winner),
         .round_limit_en(1'b1),
         .rounds_left(4'd12),
         .p1_ready(1'b1),
@@ -86,9 +90,9 @@ module tb_vga_renderer;
         .aim_row(3'd3),
         .banner_active(1'b0),
         .banner_skill(LAST_SHOVE),
-        .link_ok_p1(1'b1),
+        .link_ok_p1(tb_link_ok_p1),
         .link_ok_p2(1'b1),
-        .crt_mode(1'b0),
+        .crt_mode(tb_crt_mode),
         .easter_egg(1'b0),
         .place_err_flash(1'b0),
         .hit_flash(1'b0),
@@ -111,9 +115,9 @@ module tb_vga_renderer;
         .ships_alive(ships_alive),
         .ships_visible(6'b100_111), // P1 own 3 ships + only sunk P2 PB revealed
         .shot_marks(shot_marks),
-        .screen(SCR_BATTLE),
+        .screen(tb_screen),
         .turn(TURN_P1),
-        .winner(WIN_NONE),
+        .winner(tb_winner),
         .round_limit_en(1'b1),
         .rounds_left(4'd12),
         .p1_ready(1'b1),
@@ -140,9 +144,9 @@ module tb_vga_renderer;
         .aim_row(3'd3),
         .banner_active(1'b1),
         .banner_skill(LAST_SHOVE),
-        .link_ok_p1(1'b1),
+        .link_ok_p1(tb_link_ok_p1),
         .link_ok_p2(1'b1),
-        .crt_mode(1'b0),
+        .crt_mode(tb_crt_mode),
         .easter_egg(1'b0),
         .place_err_flash(1'b0),
         .hit_flash(1'b0),
@@ -172,6 +176,7 @@ module tb_vga_renderer;
         bit dump_ppm;
 
         shot_marks = 224'd0;
+        shot_marks[(1 * 14 + 2) * 2 +: 2] = MARK_MISS; // miss under P1 BB seg1 (simulating shoved ship onto old miss)
         shot_marks[(3 * 14 + 1) * 2 +: 2] = MARK_HIT;
         shot_marks[(5 * 14 + 4) * 2 +: 2] = MARK_HIT;
         shot_marks[(5 * 14 + 5) * 2 +: 2] = MARK_HIT;
@@ -297,10 +302,69 @@ module tb_vga_renderer;
             err_cnt++;
         end
 
-        // aiming reticle at (10,3) border (1,1) -> #FF0 on slave, not on master
-        if (s_tile_px(10, 3, 1, 1) !== 12'hFF0 || m_tile_px(10, 3, 1, 1) === 12'hFF0) begin
+        // aiming reticle at (10,3) border (1,1) -> #FF0 on slave, purple #95F (or pulse #FFF) on master
+        if (s_tile_px(10, 3, 1, 1) !== 12'hFF0 ||
+            (m_tile_px(10, 3, 1, 1) !== 12'h95F && m_tile_px(10, 3, 1, 1) !== 12'hFFF)) begin
             $error("Aim reticle check failed: s=%03h m=%03h", s_tile_px(10, 3, 1, 1), m_tile_px(10, 3, 1, 1));
             err_cnt++;
+        end
+
+        // shoved-ship regression: MARK_MISS on P1 BB seg1 (2,1) must NOT draw cyan miss dot over the ship
+        if (m_tile_px(2, 1, 16, 16) === 12'h8EF || s_tile_px(2, 1, 16, 16) === 12'h8EF) begin
+            $error("Shoved-ship MARK_MISS bleed detected at (2,1): m=%03h s=%03h",
+                   m_tile_px(2, 1, 16, 16), s_tile_px(2, 1, 16, 16));
+            err_cnt++;
+        end
+
+        // verify Info Bar title ("BATTLESHIP PLUS" in COL_AMBER=#FB3) and student IDs ("ID: 5707231 - 5588504 - 5697826" in #FFF)
+        begin
+            int title_fg, id_fg;
+            title_fg = 0;
+            id_fg = 0;
+            for (y = 8; y < 22; y++) begin
+                for (x = 16; x < 256; x++) begin
+                    if (m_fb[y][x] == 12'hFB3) title_fg++;
+                end
+            end
+            for (y = 29; y < 36; y++) begin
+                for (x = 80; x < 328; x++) begin
+                    if (m_fb[y][x] == 12'hFFF) id_fg++;
+                end
+            end
+            if (title_fg < 100 || id_fg < 100) begin
+                $error("Info Bar title/IDs missing rendered glyphs: title_fg=%0d id_fg=%0d", title_fg, id_fg);
+                err_cnt++;
+            end
+        end
+
+        // verify Info Bar remains intact (y=99 border visible, CRT doesn't dim y<100) across MENU and VICTORY+LINK-LOST+CRT
+        begin
+            int mode_i;
+            logic [11:0] m_bdr, s_bdr;
+            for (mode_i = 0; mode_i < 2; mode_i++) begin
+                if (mode_i == 0) begin
+                    tb_screen = SCR_MENU;
+                    tb_winner = WIN_NONE;
+                    tb_link_ok_p1 = 1'b1;
+                    tb_crt_mode = 1'b0;
+                end else begin
+                    tb_screen = SCR_VICTORY;
+                    tb_winner = WIN_P3;
+                    tb_link_ok_p1 = 1'b0;
+                    tb_crt_mode = 1'b1;
+                end
+                // wait for VBLANK snapshot then sample pixel (200, 99) (odd y=99 also verifies CRT doesn't dim Info Bar)
+                @(posedge frame_tick);
+                while (pix_y != 10'd99 || pix_x != 10'd200) @(posedge clk_pix);
+                @(posedge clk_pix);
+                #1;
+                m_bdr = {m_r, m_g, m_b};
+                s_bdr = {s_r, s_g, s_b};
+                if (m_bdr !== 12'h95F || s_bdr !== 12'h3AF) begin
+                    $error("Info Bar overwritten/dimmed in mode %0d at (200,99): m=%03h s=%03h", mode_i, m_bdr, s_bdr);
+                    err_cnt++;
+                end
+            end
         end
 
         // sonar 2x2 border: P1 detected at (8,1) -> #4F4 or #FB0; P2 clear at (4,1) -> #4DF on master only

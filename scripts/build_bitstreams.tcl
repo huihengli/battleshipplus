@@ -62,6 +62,7 @@ proc build_board {name top_mod xdc_file verilog_files generics bit_path} {
 set common_comms [list \
     "$root/rtl/comms/baud_gen.v" \
     "$root/rtl/comms/sync_2ff.v" \
+    "$root/rtl/comms/sync_fifo.v" \
     "$root/rtl/comms/uart_tx.v" \
     "$root/rtl/comms/uart_rx.v" \
     "$root/rtl/comms/link_ctrl.v" \
@@ -80,6 +81,7 @@ set common_io [list \
     "$root/rtl/io/font_5x7.v" \
     "$root/rtl/io/sprite_rom.v" \
     "$root/rtl/io/vga_info_bar.v" \
+    "$root/rtl/io/vga_overlay_text.v" \
     "$root/rtl/io/vga_hud_text.v" \
     "$root/rtl/io/vga_renderer.v" \
 ]
@@ -90,6 +92,7 @@ set master_rtl [concat $common_comms $common_io [list \
     "$root/rtl/game/common/lfsr_prng.v" \
     "$root/rtl/game/master/master_bridge.v" \
     "$root/rtl/game/master/master_state.v" \
+    "$root/rtl/game/master/master_fire_eval.v" \
     "$root/rtl/game/master/master_skills.v" \
     "$root/rtl/game/master/master_game_fsm.v" \
     "$root/rtl/game/master/master_core.v" \

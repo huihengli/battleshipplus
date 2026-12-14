@@ -3,7 +3,7 @@
 
 // module:  top_board_master
 // author:  Kuku Dompreh (5707231), Huiheng (5697826), Antoine (5588504)
-// purpose: board 3 (master / referee) top-level integration for nexys 4 ddr;
+// purpose: board 3 (player 3 - master) top-level integration for nexys 4 ddr;
 //          wires mmcm clocks, dual uart links, ps/2, buttons, sw[4] 2-board bot, adxl362 spi, audio, 7-seg, and vga
 
 module top_board_master #(
@@ -250,7 +250,7 @@ module top_board_master #(
         .rx_err(ps2_err)
     );
 
-    wire ps2_up_unused, ps2_dn_unused, ps2_lt, ps2_rt, ps2_rot_unused;
+    wire ps2_up, ps2_dn, ps2_lt, ps2_rt, ps2_rot_unused;
     wire ps2_sel1, ps2_sel2, ps2_sel3_unused, ps2_tab_unused;
     wire ps2_ok, ps2_mode, ps2_esc;
     wire ps2_any_unused;
@@ -262,8 +262,8 @@ module top_board_master #(
         .scancode(ps2_byte),
         .sc_valid(ps2_valid),
         .sc_err(ps2_err),
-        .key_up(ps2_up_unused),
-        .key_dn(ps2_dn_unused),
+        .key_up(ps2_up),
+        .key_dn(ps2_dn),
         .key_lt(ps2_lt),
         .key_rt(ps2_rt),
         .key_rot(ps2_rot_unused),
@@ -302,7 +302,7 @@ module top_board_master #(
 
     wire signed [7:0] acl_x, acl_y, acl_z;
     wire acl_valid_unused;
-    wire tilt_up_unused, tilt_dn_unused, tilt_lt, tilt_rt, shake_pulse;
+    wire tilt_up, tilt_dn, tilt_lt, tilt_rt, shake_pulse;
 
     adxl362_spi u_accel (
         .clk(clk_100),
@@ -316,8 +316,8 @@ module top_board_master #(
         .acl_y(acl_y),
         .acl_z(acl_z),
         .sample_valid(acl_valid_unused),
-        .tilt_up(tilt_up_unused),
-        .tilt_dn(tilt_dn_unused),
+        .tilt_up(tilt_up),
+        .tilt_dn(tilt_dn),
         .tilt_lt(tilt_lt),
         .tilt_rt(tilt_rt),
         .shake_pulse(shake_pulse)
@@ -340,18 +340,31 @@ module top_board_master #(
     wire [3:0] sonar_p1_col, sonar_p2_col;
     wire [2:0] sonar_p1_row, sonar_p2_row;
     wire sonar_p1_det, sonar_p2_det;
+    wire [3:0] aim_col;
+    wire [2:0] aim_row;
+    wire aim_active_unused;
 
     // combine ps/2 keyboard, on-board buttons, and spi tilt/shake
+    // gate single-button L/R pulses against the opposite button so BTNL+BTNR Esc never glitches mode/cursor
+    wire btn_l_solo = btn_p[2] && !btn_lvl[3];
+    wire btn_r_solo = btn_p[3] && !btn_lvl[2];
     wire m_key_start = ps2_ok | btn_p[4];
-    wire m_key_mode = ps2_mode | ps2_lt | ps2_rt | btn_p[2] | btn_p[3] | tilt_lt | tilt_rt;
+    wire m_key_mode = ps2_mode | ps2_lt | ps2_rt | btn_l_solo | btn_r_solo | tilt_lt | tilt_rt;
     wire m_key_slot0 = ps2_sel1 | btn_p[0] | (shake_pulse && (slot0 != SKILL_EMPTY));
     wire m_key_slot1 = ps2_sel2 | btn_p[1] | (shake_pulse && (slot0 == SKILL_EMPTY) && (slot1 != SKILL_EMPTY));
     wire m_key_esc = ps2_esc | btn_esc_pulse;
+    wire m_key_up = ps2_up | tilt_up;
+    wire m_key_dn = ps2_dn | tilt_dn;
+    wire m_key_lt = ps2_lt | btn_l_solo | tilt_lt;
+    wire m_key_rt = ps2_rt | btn_r_solo | tilt_rt;
 
     // 2-board test mode (sw[4]=1): internal auto-P2 bot lets Master + P1 play full matches
     // without Board 2; sw[4]=0 leaves normal 3-board mode 100% untouched
     reg [15:0] bot_lfsr;
     reg [26:0] bot_cnt;
+    reg [3:0] bot_col_r;
+    reg [2:0] bot_row_r;
+    reg bot_tile_fresh_r;
     reg bot_rx_valid;
     reg [7:0] bot_rx_op;
     reg [39:0] bot_rx_pay;
@@ -371,11 +384,18 @@ module top_board_master #(
         if (!rst_100_n) begin
             bot_lfsr <= 16'h5A3C;
             bot_cnt <= 27'd0;
+            bot_col_r <= 4'd0;
+            bot_row_r <= 3'd0;
+            bot_tile_fresh_r <= 1'b1;
             bot_rx_valid <= 1'b0;
             bot_rx_op <= 8'd0;
             bot_rx_pay <= 40'd0;
         end else begin
             bot_lfsr <= {bot_lfsr[14:0], bot_lfsr[15] ^ bot_lfsr[13] ^ bot_lfsr[12] ^ bot_lfsr[10]};
+            // 1-cycle pipeline register breaks the 112:1 shot_marks mux from bot_cnt control logic
+            bot_col_r <= bot_col;
+            bot_row_r <= bot_row;
+            bot_tile_fresh_r <= bot_tile_fresh;
             bot_rx_valid <= 1'b0;
 
             if (!p2_bot_en) begin
@@ -390,11 +410,11 @@ module top_board_master #(
                     bot_cnt <= bot_cnt + 27'd1;
                 end
             end else if ((screen == SCR_BATTLE) && (turn == TURN_P2)) begin
-                if ((bot_cnt >= (P2_BOT_DELAY - 1)) && (bot_tile_fresh || (bot_cnt >= (P2_BOT_DELAY + 255)))) begin
+                if ((bot_cnt >= (P2_BOT_DELAY - 1)) && (bot_tile_fresh_r || (bot_cnt >= (P2_BOT_DELAY + 255)))) begin
                     bot_cnt <= 27'd0;
                     bot_rx_valid <= 1'b1;
                     bot_rx_op <= OP_ACT_FIRE;
-                    bot_rx_pay <= `PACK_ACT_FIRE(bot_col, bot_row);
+                    bot_rx_pay <= `PACK_ACT_FIRE(bot_col_r, bot_row_r);
                 end else begin
                     bot_cnt <= bot_cnt + 27'd1;
                 end
@@ -417,6 +437,10 @@ module top_board_master #(
         .key_slot0(m_key_slot0),
         .key_slot1(m_key_slot1),
         .key_esc(m_key_esc),
+        .key_up(m_key_up),
+        .key_dn(m_key_dn),
+        .key_lt(m_key_lt),
+        .key_rt(m_key_rt),
         .entropy_ext(acl_x ^ acl_y ^ acl_z),
         .link_p1_tx_req(p1_pkt_tx_req),
         .link_p1_tx_op(p1_pkt_tx_op),
@@ -459,7 +483,10 @@ module top_board_master #(
         .sonar_p1_det(sonar_p1_det),
         .sonar_p2_col(sonar_p2_col),
         .sonar_p2_row(sonar_p2_row),
-        .sonar_p2_det(sonar_p2_det)
+        .sonar_p2_det(sonar_p2_det),
+        .aim_col(aim_col),
+        .aim_row(aim_row),
+        .aim_active(aim_active_unused)
     );
 
     // pwm audio sfx and 8-digit 7-segment display
@@ -487,11 +514,15 @@ module top_board_master #(
     wire sfx_win = (screen == SCR_VICTORY) && (prev_screen != SCR_VICTORY);
     wire sfx_sunk = (screen == SCR_BATTLE) && ((prev_alive & ~ships_alive) != 6'd0);
     wire sfx_hit = (screen == SCR_BATTLE) && ((p1_hp < prev_p1_hp) || (p2_hp < prev_p2_hp));
-    // trigger miss sfx from SHOT_RES broadcast so misses while frozen still play
-    wire sfx_miss = p1_pkt_tx_req && (p1_pkt_tx_op == OP_SHOT_RES) && (`SHOT_RESULT(p1_pkt_tx_pay) == SHOT_MISS);
+    // trigger miss sfx from SHOT_RES broadcast so misses while frozen still play (including single-link fallback)
+    wire sfx_miss = (p1_pkt_tx_req && (p1_pkt_tx_op == OP_SHOT_RES) && (`SHOT_RESULT(p1_pkt_tx_pay) == SHOT_MISS)) ||
+                    (!link_ok_p1 && p2_pkt_tx_req && (p2_pkt_tx_op == OP_SHOT_RES) && (`SHOT_RESULT(p2_pkt_tx_pay) == SHOT_MISS));
     wire sfx_skill = (last_skill_seq != prev_sk_seq);
     wire sfx_jam = (screen == SCR_MENU) && m_key_start && !(link_ok_p1 && eff_link_ok_p2);
-    wire sfx_click = (m_key_start && !sfx_jam) | m_key_mode | m_key_esc;
+    wire sfx_click = (m_key_start && !sfx_jam) |
+                     ((screen == SCR_MENU) && m_key_mode) |
+                     ((screen == SCR_BATTLE) && (m_key_up | m_key_dn | m_key_lt | m_key_rt)) |
+                     m_key_esc;
 
     // 0.25 s impact flash timer for vga border and rgb ld16
     reg [24:0] hit_flash_cnt;
@@ -622,8 +653,8 @@ module top_board_master #(
         .sonar_p2_det(sonar_p2_det),
         .sel_ship(SHIP_BB),
         .local_ready(1'b0),
-        .aim_col(4'd0),
-        .aim_row(3'd0),
+        .aim_col(aim_col),
+        .aim_row(aim_row),
         .banner_active(1'b0),
         .banner_skill(LAST_SHOVE),
         .link_ok_p1(link_ok_p1),
