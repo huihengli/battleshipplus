@@ -2,3 +2,4 @@ vivado_proj/
 *.log
 *.jou
 *.str
+.DS_Store
