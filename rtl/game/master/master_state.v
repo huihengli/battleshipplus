@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  master_state
 // author:  Antoine (5588504)
@@ -294,3 +295,5 @@ module master_state (
     end
 
 endmodule
+
+`default_nettype wire

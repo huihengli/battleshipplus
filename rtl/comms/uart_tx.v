@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  uart_tx
 // author:  Kuku Dompreh (5707231)
@@ -94,3 +95,5 @@ module uart_tx (
     end
 
 endmodule
+
+`default_nettype wire

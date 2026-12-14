@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  master_game_fsm
 // author:  Antoine (5588504), Huiheng (5697826)
@@ -331,6 +332,13 @@ module master_game_fsm (
     wire hit_s2_k0 = (fire_col == seg_c0[def_g2]) && (fire_row == seg_r0[def_g2]);
     wire hit_s2_k1 = (fire_col == seg_c1[def_g2]) && (fire_row == seg_r1[def_g2]);
 
+    wire [2:0] def_hm0 = ships_flat[def_g0*12 +: 3];
+    wire [2:0] def_hm1 = ships_flat[def_g1*12 +: 3];
+    wire [2:0] def_hm2 = ships_flat[def_g2*12 +: 3];
+    wire [1:0] def_hp0 = ships_hp_flat[def_g0*2 +: 2];
+    wire [1:0] def_hp1 = ships_hp_flat[def_g1*2 +: 2];
+    wire [1:0] def_hp2 = ships_hp_flat[def_g2*2 +: 2];
+
     reg comb_fire_fresh_hit;
     reg comb_fire_any_hit;
     reg [1:0] comb_fire_idx;
@@ -347,79 +355,79 @@ module master_game_fsm (
         if (hit_s0_k0) begin
             comb_fire_any_hit = 1'b1;
             comb_fire_idx = SHIP_BB;
-            if (!shm[def_g0][0]) begin
+            if (!def_hm0[0]) begin
                 comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = shm[def_g0] | 3'b001;
-                comb_fire_new_hp = shp[def_g0] - 2'd1;
+                comb_fire_new_hm = def_hm0 | 3'b001;
+                comb_fire_new_hp = def_hp0 - 2'd1;
             end else begin
-                comb_fire_new_hm = shm[def_g0];
-                comb_fire_new_hp = shp[def_g0];
+                comb_fire_new_hm = def_hm0;
+                comb_fire_new_hp = def_hp0;
             end
         end else if (hit_s0_k1) begin
             comb_fire_any_hit = 1'b1;
             comb_fire_idx = SHIP_BB;
-            if (!shm[def_g0][1]) begin
+            if (!def_hm0[1]) begin
                 comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = shm[def_g0] | 3'b010;
-                comb_fire_new_hp = shp[def_g0] - 2'd1;
+                comb_fire_new_hm = def_hm0 | 3'b010;
+                comb_fire_new_hp = def_hp0 - 2'd1;
             end else begin
-                comb_fire_new_hm = shm[def_g0];
-                comb_fire_new_hp = shp[def_g0];
+                comb_fire_new_hm = def_hm0;
+                comb_fire_new_hp = def_hp0;
             end
         end else if (hit_s0_k2) begin
             comb_fire_any_hit = 1'b1;
             comb_fire_idx = SHIP_BB;
-            if (!shm[def_g0][2]) begin
+            if (!def_hm0[2]) begin
                 comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = shm[def_g0] | 3'b100;
-                comb_fire_new_hp = shp[def_g0] - 2'd1;
+                comb_fire_new_hm = def_hm0 | 3'b100;
+                comb_fire_new_hp = def_hp0 - 2'd1;
             end else begin
-                comb_fire_new_hm = shm[def_g0];
-                comb_fire_new_hp = shp[def_g0];
+                comb_fire_new_hm = def_hm0;
+                comb_fire_new_hp = def_hp0;
             end
         end else if (hit_s1_k0) begin
             comb_fire_any_hit = 1'b1;
             comb_fire_idx = SHIP_CR;
-            if (!shm[def_g1][0]) begin
+            if (!def_hm1[0]) begin
                 comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = shm[def_g1] | 3'b001;
-                comb_fire_new_hp = shp[def_g1] - 2'd1;
+                comb_fire_new_hm = def_hm1 | 3'b001;
+                comb_fire_new_hp = def_hp1 - 2'd1;
             end else begin
-                comb_fire_new_hm = shm[def_g1];
-                comb_fire_new_hp = shp[def_g1];
+                comb_fire_new_hm = def_hm1;
+                comb_fire_new_hp = def_hp1;
             end
         end else if (hit_s1_k1) begin
             comb_fire_any_hit = 1'b1;
             comb_fire_idx = SHIP_CR;
-            if (!shm[def_g1][1]) begin
+            if (!def_hm1[1]) begin
                 comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = shm[def_g1] | 3'b010;
-                comb_fire_new_hp = shp[def_g1] - 2'd1;
+                comb_fire_new_hm = def_hm1 | 3'b010;
+                comb_fire_new_hp = def_hp1 - 2'd1;
             end else begin
-                comb_fire_new_hm = shm[def_g1];
-                comb_fire_new_hp = shp[def_g1];
+                comb_fire_new_hm = def_hm1;
+                comb_fire_new_hp = def_hp1;
             end
         end else if (hit_s2_k0) begin
             comb_fire_any_hit = 1'b1;
             comb_fire_idx = SHIP_PB;
-            if (!shm[def_g2][0]) begin
+            if (!def_hm2[0]) begin
                 comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = shm[def_g2] | 3'b001;
-                comb_fire_new_hp = shp[def_g2] - 2'd1;
+                comb_fire_new_hm = def_hm2 | 3'b001;
+                comb_fire_new_hp = def_hp2 - 2'd1;
             end else begin
-                comb_fire_new_hm = shm[def_g2];
-                comb_fire_new_hp = shp[def_g2];
+                comb_fire_new_hm = def_hm2;
+                comb_fire_new_hp = def_hp2;
             end
         end else if (hit_s2_k1) begin
             comb_fire_any_hit = 1'b1;
             comb_fire_idx = SHIP_PB;
-            if (!shm[def_g2][1]) begin
+            if (!def_hm2[1]) begin
                 comb_fire_fresh_hit = 1'b1;
-                comb_fire_new_hm = shm[def_g2] | 3'b010;
-                comb_fire_new_hp = shp[def_g2] - 2'd1;
+                comb_fire_new_hm = def_hm2 | 3'b010;
+                comb_fire_new_hp = def_hp2 - 2'd1;
             end else begin
-                comb_fire_new_hm = shm[def_g2];
-                comb_fire_new_hp = shp[def_g2];
+                comb_fire_new_hm = def_hm2;
+                comb_fire_new_hp = def_hp2;
             end
         end
     end
@@ -488,14 +496,9 @@ module master_game_fsm (
             game_over = 1'b1;
             next_win = WIN_P1;
         end else if (round_limit_en && (next_rounds == 4'd0)) begin
+            // player 3 (master) wins by prolonging the match until rounds run out
             game_over = 1'b1;
-            if (next_p1_hp > next_p2_hp) begin
-                next_win = WIN_P1;
-            end else if (next_p2_hp > next_p1_hp) begin
-                next_win = WIN_P2;
-            end else begin
-                next_win = WIN_DRAW;
-            end
+            next_win = WIN_P3;
         end
 
         next_frz_p1 = freeze_p1;
@@ -835,8 +838,9 @@ module master_game_fsm (
                         step_cnt <= 4'd0;
                         fsm_st <= ST_SYNC_BCAST;
                     end else begin
-                        // invalid placement, ignore it
-                        fsm_st <= ST_IDLE;
+                        // invalid placement: resync requesting slave so local view cannot diverge
+                        step_cnt <= 4'd0;
+                        fsm_st <= ST_RESYNC_BURST;
                     end
                 end
 
@@ -874,7 +878,7 @@ module master_game_fsm (
                     end else if (comb_fire_any_hit) begin
                         // re-fire on already-damaged/sunk ship tile: preserve MARK_HIT, no extra damage
                         mark_wval <= MARK_HIT;
-                        fire_res <= SHOT_HIT;
+                        fire_res <= (comb_fire_new_hp == 2'd0) ? SHOT_SUNK : SHOT_HIT;
                         fire_hit_idx <= comb_fire_idx;
                         fire_new_hp <= comb_fire_new_hp;
                     end else begin
@@ -1246,3 +1250,5 @@ module master_game_fsm (
     end
 
 endmodule
+
+`default_nettype wire

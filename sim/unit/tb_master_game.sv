@@ -596,7 +596,7 @@ module tb_master_game;
             err_cnt++;
         end
 
-        // T5a: timed mode victory by remaining HP (p1_hp=7 > p2_hp=5)
+        // T5a: timed mode victory for Player 3 (Master) when match is prolonged to rounds_left == 0
         prev_p1_enemy = p1_enemy_ship_cnt;
         while (screen == SCR_BATTLE) begin
             if (turn == TURN_P1) begin
@@ -607,9 +607,9 @@ module tb_master_game;
         end
         repeat (40) @(posedge clk);
 
-        if (screen !== SCR_VICTORY || winner !== WIN_P1 || rounds_left !== 4'd0 ||
+        if (screen !== SCR_VICTORY || winner !== WIN_P3 || rounds_left !== 4'd0 ||
             (p1_enemy_ship_cnt - prev_p1_enemy) < 3) begin
-            $error("T5a Timed victory failed: scr=%0d win=%0d rnds=%0d rev=%0d",
+            $error("T5a Timed P3 victory failed: scr=%0d win=%0d rnds=%0d rev=%0d",
                    screen, winner, rounds_left, p1_enemy_ship_cnt - prev_p1_enemy);
             err_cnt++;
         end

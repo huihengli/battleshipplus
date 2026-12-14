@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  vga_hud_text
 // author:  Huiheng (5697826), Antoine (5588504)
@@ -183,13 +184,15 @@ module vga_hud_text #(
                     txt_en = 1'b1;
                     txt_row = (pix_y - 10'd212) >> 1;
                     txt_col = mt_dx[3:1] - 3'd1;
-                    if (r_winner == WIN_DRAW) begin
-                        txt_color = COL_AMBER;
+                    if (r_winner == WIN_P3) begin
+                        txt_color = COL_THEME_M;
+                        // "P3 MASTER WINS!"
                         case (mt_ch)
-                            4'd2:  txt_char = "M"; 4'd3:  txt_char = "A"; 4'd4:  txt_char = "T";
-                            4'd5:  txt_char = "C"; 4'd6:  txt_char = "H"; 4'd8:  txt_char = "D";
-                            4'd9:  txt_char = "R"; 4'd10: txt_char = "A"; 4'd11: txt_char = "W";
-                            4'd12: txt_char = "!"; default: txt_char = " ";
+                            4'd0:  txt_char = "P"; 4'd1:  txt_char = "3";
+                            4'd3:  txt_char = "M"; 4'd4:  txt_char = "A"; 4'd5:  txt_char = "S";
+                            4'd6:  txt_char = "T"; 4'd7:  txt_char = "E"; 4'd8:  txt_char = "R";
+                            4'd10: txt_char = "W"; 4'd11: txt_char = "I"; 4'd12: txt_char = "N";
+                            4'd13: txt_char = "S"; 4'd14: txt_char = "!"; default: txt_char = " ";
                         endcase
                     end else begin
                         txt_color = (r_winner == WIN_P1) ? COL_THEME_P1 : COL_THEME_P2;
@@ -803,14 +806,17 @@ module vga_hud_text #(
                         endcase
                     end
                 end else if (r_screen == SCR_VICTORY) begin
-                    txt_color = COL_AMBER;
-                    if (r_winner == WIN_DRAW) begin
+                    if (r_winner == WIN_P3) begin
+                        txt_color = COL_THEME_M;
                         case (c16)
-                            6'd13: txt_char = "M"; 6'd14: txt_char = "A"; 6'd15: txt_char = "T"; 6'd16: txt_char = "C";
-                            6'd17: txt_char = "H"; 6'd19: txt_char = "D"; 6'd20: txt_char = "R"; 6'd21: txt_char = "A";
-                            6'd22: txt_char = "W"; 6'd23: txt_char = "!"; default: txt_char = " ";
+                            6'd11: txt_char = "V"; 6'd12: txt_char = "I"; 6'd13: txt_char = "C"; 6'd14: txt_char = "T";
+                            6'd15: txt_char = "O"; 6'd16: txt_char = "R"; 6'd17: txt_char = "Y"; 6'd19: txt_char = "-";
+                            6'd21: txt_char = "P"; 6'd22: txt_char = "3";
+                            6'd24: txt_char = "W"; 6'd25: txt_char = "I"; 6'd26: txt_char = "N"; 6'd27: txt_char = "S";
+                            6'd28: txt_char = "!"; default: txt_char = " ";
                         endcase
                     end else begin
+                        txt_color = COL_AMBER;
                         case (c16)
                             6'd11: txt_char = "V"; 6'd12: txt_char = "I"; 6'd13: txt_char = "C"; 6'd14: txt_char = "T";
                             6'd15: txt_char = "O"; 6'd16: txt_char = "R"; 6'd17: txt_char = "Y"; 6'd19: txt_char = "-";
@@ -877,3 +883,5 @@ module vga_hud_text #(
     end
 
 endmodule
+
+`default_nettype wire

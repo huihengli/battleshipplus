@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  adxl362_spi
 // author:  Kuku Dompreh (5707231), Huiheng (5697826)
@@ -49,7 +50,7 @@ module adxl362_spi #(
     localparam signed [7:0] NEG_TILT_TH = -8'sd34;
     localparam signed [7:0] TILT_REL = 8'sd16;
     localparam signed [7:0] NEG_TILT_REL = -8'sd16;
-    localparam [8:0] SHAKE_TH = 9'd32; // crisp tap or shake jump
+    localparam [8:0] SHAKE_TH = 9'd52; // > TILT_TH so crisp tilts never misfire shake
 
     // 2-ff synchroniser on async miso input
     (* ASYNC_REG = "TRUE" *) reg miso_m;
@@ -330,3 +331,5 @@ module adxl362_spi #(
     end
 
 endmodule
+
+`default_nettype wire

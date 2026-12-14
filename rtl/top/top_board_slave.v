@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  top_board_slave
 // author:  Kuku Dompreh (5707231), Huiheng (5697826), Antoine (5588504)
@@ -12,6 +13,7 @@ module top_board_slave #(
     parameter integer LINK_TO = 50_000_000, // 500 ms
     parameter integer KA_PERIOD = 20_000_000, // 200 ms keepalive
     parameter integer BANNER_CYCLES = 300_000_000, // 3.0 s event banner hold
+    parameter integer FIRE_TO = 15_000_000, // 150 ms failsafe timeout on fire handshake
     parameter integer PS2_BIT_TO = 100_000, // 1 ms ps/2 inter-bit timeout
     parameter integer BTN_DB_MAX = 1_000_000 // 10 ms button/switch debounce
 )(
@@ -160,6 +162,7 @@ module top_board_slave #(
     wire [39:0] pkt_tx_pay, pkt_rx_pay;
     wire link_ok;
     wire [7:0] link_err_cnt;
+    wire pkt_tx_fail;
 
     baud_gen u_baud (
         .clk(clk_100),
@@ -217,7 +220,8 @@ module top_board_slave #(
         .pkt_rx_op(pkt_rx_op),
         .pkt_rx_pay(pkt_rx_pay),
         .link_ok(link_ok),
-        .link_err_cnt(link_err_cnt)
+        .link_err_cnt(link_err_cnt),
+        .pkt_tx_fail(pkt_tx_fail)
     );
 
     // ps/2 keyboard, debounced pushbuttons, and spi accelerometer inputs
@@ -332,7 +336,8 @@ module top_board_slave #(
     slave_core #(
         .IS_P2(IS_P2),
         .KA_PERIOD(KA_PERIOD),
-        .BANNER_CYCLES(BANNER_CYCLES)
+        .BANNER_CYCLES(BANNER_CYCLES),
+        .FIRE_TO(FIRE_TO)
     ) u_slave_core (
         .clk(clk_100),
         .rst_n(rst_100_n),
@@ -354,6 +359,7 @@ module top_board_slave #(
         .link_rx_op(pkt_rx_op),
         .link_rx_pay(pkt_rx_pay),
         .link_ok(link_ok),
+        .link_tx_fail(pkt_tx_fail),
         .own_ships_flat(own_ships_flat),
         .own_ships_alive(own_ships_alive),
         .enemy_ships_flat(enemy_ships_flat),
@@ -598,3 +604,5 @@ module top_board_slave #(
     assign led[15:8] = link_err_cnt;
 
 endmodule
+
+`default_nettype wire

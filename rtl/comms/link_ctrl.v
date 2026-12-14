@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  link_ctrl
 // author:  Kuku Dompreh (5707231)
@@ -34,7 +35,8 @@ module link_ctrl #(
     output reg [39:0] pkt_rx_pay,
 
     output reg link_ok, // goes high once we see a good packet
-    output reg [7:0] link_err_cnt // saturates at 255
+    output reg [7:0] link_err_cnt, // saturates at 255
+    output wire pkt_tx_fail // 1-cycle pulse when reliable tx exhausts MAX_RETRIES
 );
 
     // 9-byte frame layout:
@@ -111,6 +113,7 @@ module link_ctrl #(
     wire link_lost_pulse = link_ok && !rx_pkt_good && (link_cnt == LINK_TO - 1);
 
     assign pkt_tx_busy = (tx_state != TX_IDLE);
+    assign pkt_tx_fail = tx_err_pulse;
 
     // high on the exact cycle the phy finishes sending byte 8 of a game packet
     assign phy_game_done = (phy_state == PHY_WAIT_DONE) && !tx_busy && (phy_idx == 4'd8) && phy_is_game;
@@ -463,3 +466,5 @@ module link_ctrl #(
     end
 
 endmodule
+
+`default_nettype wire

@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  ps2_key_decoder
 // author:  Huiheng (5697826)
@@ -210,9 +211,10 @@ module ps2_key_decoder (
             key_esc <= 1'b0;
 
             if (sc_err) begin
-                // clear stale prefix flags if a corrupted byte came in
+                // clear prefix flags and held-key map so a corrupted break byte never sticks a key
                 ext_flag <= 1'b0;
                 brk_flag <= 1'b0;
+                key_held <= 18'd0;
             end else if (sc_valid) begin
                 last_scancode <= scancode;
 
@@ -255,3 +257,5 @@ module ps2_key_decoder (
     end
 
 endmodule
+
+`default_nettype wire

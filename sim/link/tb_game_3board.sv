@@ -50,14 +50,14 @@ module tb_game_3board;
     logic m_p1_rx_sync, m_p1_u_tx_start, m_p1_u_tx_busy, m_p1_u_tx_done;
     logic [7:0] m_p1_u_tx_data, m_p1_u_rx_data;
     logic m_p1_u_rx_valid, m_p1_u_rx_ferr;
-    logic m_p1_tx_req, m_p1_tx_busy, m_p1_rx_valid, m_p1_link_ok;
+    logic m_p1_tx_req, m_p1_tx_busy, m_p1_rx_valid, m_p1_link_ok, m_p1_tx_fail;
     logic [7:0] m_p1_tx_op, m_p1_rx_op, m_p1_err_cnt;
     logic [39:0] m_p1_tx_pay, m_p1_rx_pay;
 
     logic m_p2_rx_sync, m_p2_u_tx_start, m_p2_u_tx_busy, m_p2_u_tx_done;
     logic [7:0] m_p2_u_tx_data, m_p2_u_rx_data;
     logic m_p2_u_rx_valid, m_p2_u_rx_ferr;
-    logic m_p2_tx_req, m_p2_tx_busy, m_p2_rx_valid, m_p2_link_ok;
+    logic m_p2_tx_req, m_p2_tx_busy, m_p2_rx_valid, m_p2_link_ok, m_p2_tx_fail;
     logic [7:0] m_p2_tx_op, m_p2_rx_op, m_p2_err_cnt;
     logic [39:0] m_p2_tx_pay, m_p2_rx_pay;
 
@@ -136,7 +136,8 @@ module tb_game_3board;
         .pkt_rx_op(m_p1_rx_op),
         .pkt_rx_pay(m_p1_rx_pay),
         .link_ok(m_p1_link_ok),
-        .link_err_cnt(m_p1_err_cnt)
+        .link_err_cnt(m_p1_err_cnt),
+        .pkt_tx_fail(m_p1_tx_fail)
     );
 
     sync_2ff u_m_p2_sync (
@@ -188,7 +189,8 @@ module tb_game_3board;
         .pkt_rx_op(m_p2_rx_op),
         .pkt_rx_pay(m_p2_rx_pay),
         .link_ok(m_p2_link_ok),
-        .link_err_cnt(m_p2_err_cnt)
+        .link_err_cnt(m_p2_err_cnt),
+        .pkt_tx_fail(m_p2_tx_fail)
     );
 
     master_core #(
@@ -252,7 +254,7 @@ module tb_game_3board;
     logic s1_rx_sync, s1_u_tx_start, s1_u_tx_busy, s1_u_tx_done;
     logic [7:0] s1_u_tx_data, s1_u_rx_data;
     logic s1_u_rx_valid, s1_u_rx_ferr;
-    logic s1_tx_req, s1_tx_busy, s1_rx_valid, s1_link_ok;
+    logic s1_tx_req, s1_tx_busy, s1_rx_valid, s1_link_ok, s1_tx_fail;
     logic [7:0] s1_tx_op, s1_rx_op, s1_err_cnt;
     logic [39:0] s1_tx_pay, s1_rx_pay;
 
@@ -340,7 +342,8 @@ module tb_game_3board;
         .pkt_rx_op(s1_rx_op),
         .pkt_rx_pay(s1_rx_pay),
         .link_ok(s1_link_ok),
-        .link_err_cnt(s1_err_cnt)
+        .link_err_cnt(s1_err_cnt),
+        .pkt_tx_fail(s1_tx_fail)
     );
 
     slave_core #(
@@ -368,6 +371,7 @@ module tb_game_3board;
         .link_rx_op(s1_rx_op),
         .link_rx_pay(s1_rx_pay),
         .link_ok(s1_link_ok),
+        .link_tx_fail(s1_tx_fail),
         .own_ships_flat(s1_own_ships_flat),
         .own_ships_alive(s1_own_ships_alive),
         .enemy_ships_flat(s1_enemy_ships_flat),
@@ -412,7 +416,7 @@ module tb_game_3board;
     logic s2_rx_sync, s2_u_tx_start, s2_u_tx_busy, s2_u_tx_done;
     logic [7:0] s2_u_tx_data, s2_u_rx_data;
     logic s2_u_rx_valid, s2_u_rx_ferr;
-    logic s2_tx_req, s2_tx_busy, s2_rx_valid, s2_link_ok;
+    logic s2_tx_req, s2_tx_busy, s2_rx_valid, s2_link_ok, s2_tx_fail;
     logic [7:0] s2_tx_op, s2_rx_op, s2_err_cnt;
     logic [39:0] s2_tx_pay, s2_rx_pay;
 
@@ -500,7 +504,8 @@ module tb_game_3board;
         .pkt_rx_op(s2_rx_op),
         .pkt_rx_pay(s2_rx_pay),
         .link_ok(s2_link_ok),
-        .link_err_cnt(s2_err_cnt)
+        .link_err_cnt(s2_err_cnt),
+        .pkt_tx_fail(s2_tx_fail)
     );
 
     slave_core #(
@@ -528,6 +533,7 @@ module tb_game_3board;
         .link_rx_op(s2_rx_op),
         .link_rx_pay(s2_rx_pay),
         .link_ok(s2_link_ok),
+        .link_tx_fail(s2_tx_fail),
         .own_ships_flat(s2_own_ships_flat),
         .own_ships_alive(s2_own_ships_alive),
         .enemy_ships_flat(s2_enemy_ships_flat),
@@ -1322,11 +1328,9 @@ module tb_game_3board;
             $error("T6: Timed match did not finish at rounds_left==0! scr=%0d rnd=%0d", m_screen, m_rounds_left);
             err_cnt++;
         end
-        // verify winner matches remaining fleet integrity
-        if (((m_p1_hp > m_p2_hp) && (m_winner !== WIN_P1)) ||
-            ((m_p2_hp > m_p1_hp) && (m_winner !== WIN_P2)) ||
-            ((m_p1_hp == m_p2_hp) && (m_winner !== WIN_DRAW))) begin
-            $error("T6: Timed winner wrong! p1_hp=%0d p2_hp=%0d win=%0d", m_p1_hp, m_p2_hp, m_winner);
+        // verify Player 3 (Master) wins when timed match is prolonged to rounds_left == 0
+        if (m_winner !== WIN_P3 || s1_winner !== WIN_P3 || s2_winner !== WIN_P3) begin
+            $error("T6: Timed P3 (Master) winner wrong! m=%0d s1=%0d s2=%0d", m_winner, s1_winner, s2_winner);
             err_cnt++;
         end
         if (s1_enemy_ships_revealed !== 3'b111 || s2_enemy_ships_revealed !== 3'b111) begin
@@ -1412,8 +1416,36 @@ module tb_game_3board;
         check_3board_consistency("T7 post-Esc MENU", 1);
         $display("[T7] PASS");
 
+        // T8: transient TX-only drop exhausting MAX_RETRIES while link_ok=1 must NOT lock FIRE_WAIT_RES
+        $display("[T8] Testing transient OP_ACT_FIRE retry-exhaustion recovery (no FIRE_WAIT_RES lock)...");
+        pulse_m_start(); // MENU -> PLACEMENT
+        wait_all_settled("T8 enter PLACEMENT");
+        pulse_s1_key("ok");
+        pulse_s2_key("ok");
+        wait_all_settled("T8 enter BATTLE");
+
+        // cut only S1->M so Master heartbeats keep s1_link_ok==1, then fire from S1
+        cut_s1_to_m = 1'b1;
+        pulse_s1_key("ok");
+        // wait long enough for 1 initial tx + 3 retries (~11 ms > 3*2.5 ms SIM_ACK_TO)
+        #12_000_000;
+        if (s1_fire_pending !== 1'b0) begin
+            $error("T8: Slave P1 stuck in FIRE_WAIT_RES after MAX_RETRIES drop!");
+            err_cnt++;
+        end
+        // restore S1->M and confirm auto-resync + subsequent P1 fire succeeds
+        cut_s1_to_m = 1'b0;
+        wait_all_settled("T8 post-tx-fail resync");
+        s1_aim_and_fire(4'd13, 3'd7, "T8 P1 fire after recovery");
+        if (m_turn !== TURN_P2) begin
+            $error("T8: P1 failed firing after TX-fail recovery! turn=%0d", m_turn);
+            err_cnt++;
+        end
+        check_3board_consistency("T8 post-recovery", 1);
+        $display("[T8] PASS");
+
         if (err_cnt == 0) begin
-            $display("PASS: tb_game_3board (all 7 end-to-end 3-board UART tests passed with 0 errors)");
+            $display("PASS: tb_game_3board (all 8 end-to-end 3-board UART tests passed with 0 errors)");
         end else begin
             $fatal(1, "FAIL: tb_game_3board (%0d errors)", err_cnt);
         end

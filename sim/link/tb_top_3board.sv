@@ -60,7 +60,7 @@ module tb_top_3board;
     ) u_board_master (
         .clk(clk_m),
         .rst_n(rst_n),
-        .sw(4'b0000),
+        .sw(5'b00000),
         .btn_u(1'b0),
         .btn_d(1'b0),
         .btn_l(1'b0),
@@ -106,7 +106,7 @@ module tb_top_3board;
     ) u_board_p1 (
         .clk(clk_s1),
         .rst_n(rst_n),
-        .sw(4'b0000),
+        .sw(6'b000000),
         .btn_u(1'b0),
         .btn_d(1'b0),
         .btn_l(1'b0),
@@ -150,7 +150,7 @@ module tb_top_3board;
     ) u_board_p2 (
         .clk(clk_s2),
         .rst_n(rst_n),
-        .sw(4'b0000),
+        .sw(6'b000000),
         .btn_u(1'b0),
         .btn_d(1'b0),
         .btn_l(1'b0),

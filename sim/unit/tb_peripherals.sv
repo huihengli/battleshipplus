@@ -125,7 +125,7 @@ module tb_peripherals;
     wire aud_pwm, aud_sd;
     pullup (aud_pwm); // models Nexys 4 DDR open-drain audio filter pull-up
 
-    audio_sfx #(.TICK_DIV(10)) u_aud (
+    audio_sfx #(.TICK_DIV(10), .NOISE_DIV(4)) u_aud (
         .clk(clk),
         .rst_n(rst_n),
         .audio_en(audio_en),
@@ -238,18 +238,26 @@ module tb_peripherals;
             err_cnt = err_cnt + 1;
         end
 
-        // T2: tilt right (x=+35 > threshold 24, delta=33 < 42 so no shake yet)
-        slave_x = 8'sd35;
-        slave_y = 8'sd0;
+        // T2: gradual PCB-aligned tilt right (y=-20 -> -40 < NEG_TILT_TH=-34; delta=20 < SHAKE_TH=52)
+        slave_x = 8'sd0;
+        slave_y = -8'sd20;
         slave_z = 8'sd64;
         @(posedge sample_valid);
+        slave_y = -8'sd40;
+        @(posedge sample_valid);
         repeat (3) @(posedge clk);
-        if (tilt_rt_cnt == 0) begin
-            $display("ERR: Expected tilt_rt pulse on right tilt");
+        if (tilt_rt_cnt == 0 || shake_cnt != 0) begin
+            $display("ERR: Expected tilt_rt pulse without false shake on right tilt (tilt_rt=%0d shake=%0d)", tilt_rt_cnt, shake_cnt);
             err_cnt = err_cnt + 1;
         end
 
-        // T3: sudden acceleration jump (delta > 42) should fire shake_pulse
+        // return level to re-arm hysteresis before shake check
+        slave_x = 8'sd0;
+        slave_y = 8'sd0;
+        slave_z = 8'sd64;
+        @(posedge sample_valid);
+
+        // T3: sudden acceleration jump (delta = 40+20 = 60 >= SHAKE_TH=52) should fire shake_pulse
         slave_x = -8'sd40;
         slave_y = 8'sd20;
         slave_z = 8'sd64;
@@ -282,7 +290,7 @@ module tb_peripherals;
         end
 
         // T5: 7-seg anode should be active-low one-hot with no X bits
-        if (^an === 1'bx || (^seg === 1'bx) || ($countones(~an) != 1)) begin
+        if (^an === 1'bx || (^seg === 1'bx) || ($countones(8'(~an)) != 1)) begin
             $display("ERR: 7-seg anode not active-low one-hot: an=%b seg=%b", an, seg);
             err_cnt = err_cnt + 1;
         end

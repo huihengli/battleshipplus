@@ -283,6 +283,15 @@ module tb_ps2_decoder;
             err_cnt++;
         end
 
+        // T5: corrupted break prefix (0xF0 with bad parity) must not leave W stuck in key_held
+        send_ps2_byte(8'h1D); // make W -> cnt_up = 5
+        send_ps2_byte(8'hF0, 1'b1, 1'b0); // bad parity on break prefix -> sc_err clears key_held
+        send_key_tap(8'h1D); // next tap of W must register immediately -> cnt_up = 6
+        if (cnt_up != 6) begin
+            $error("T5 stuck key after corrupted break prefix: cnt_up=%0d (exp 6)", cnt_up);
+            err_cnt++;
+        end
+
         if (err_cnt == 0) begin
             $display("PASS: tb_ps2_decoder (0 errors)");
         end else begin

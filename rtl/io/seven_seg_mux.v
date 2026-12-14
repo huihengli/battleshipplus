@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  seven_seg_mux
 // author:  Huiheng (5697826)
@@ -189,18 +190,11 @@ module seven_seg_mux #(
                     end
                 end
                 default: begin
-                    // SCR_VICTORY: "P1   7-0" or "drAU 4-4"
-                    if (winner == WIN_DRAW) begin
-                        d7 = CH_D;
-                        d6 = CH_R;
-                        d5 = CH_A;
-                        d4 = CH_U;
-                    end else begin
-                        d7 = CH_P;
-                        d6 = (winner == WIN_P1) ? CH_1 : CH_2;
-                        d5 = CH_BLK;
-                        d4 = CH_BLK;
-                    end
+                    // SCR_VICTORY: "P1   7-0", "P2   0-7", or "P3   4-4"
+                    d7 = CH_P;
+                    d6 = (winner == WIN_P1) ? CH_1 : ((winner == WIN_P2) ? CH_2 : CH_3);
+                    d5 = CH_BLK;
+                    d4 = CH_BLK;
                     d3 = CH_BLK;
                     d2 = {2'b00, p1_hp};
                     d1 = CH_DASH;
@@ -265,3 +259,5 @@ module seven_seg_mux #(
     end
 
 endmodule
+
+`default_nettype wire

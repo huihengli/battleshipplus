@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  slave_game_fsm
 // author:  Antoine (5588504)
@@ -6,13 +7,15 @@
 //          handles placement controls, battle aiming/firing, link-lost freeze, and auto RESYNC_REQ
 
 module slave_game_fsm #(
-    parameter [0:0] IS_P2 = 1'b0
+    parameter [0:0] IS_P2 = 1'b0,
+    parameter integer FIRE_TO = 15_000_000 // 150 ms failsafe timeout on FIRE_WAIT_RES
 )(
     input wire clk,
     input wire rst_n,
 
-    // link health from link_ctrl
+    // link health and retry-exhaustion pulse from link_ctrl
     input wire link_ok,
+    input wire link_tx_fail,
 
     // ps/2 1-cycle key-press pulses
     input wire key_up,
@@ -47,12 +50,13 @@ module slave_game_fsm #(
     output reg [7:0] tx_op,
     output reg [39:0] tx_pay,
 
-    // local placement write port to slave_view
+    // local placement write port and resync-clear strobe to slave_view
     output reg local_ship_we,
     output reg [1:0] local_ship_widx,
     output reg [3:0] local_ship_wcol,
     output reg [2:0] local_ship_wrow,
     output reg [1:0] local_ship_wdir,
+    output reg resync_clear_en,
 
     // local ui cursor and state outputs for vga renderer
     output reg [1:0] sel_ship,
@@ -109,18 +113,18 @@ module slave_game_fsm #(
     wire plc_move_key = key_up | key_dn | key_lt | key_rt | key_rot;
 
     reg signed [4:0] cand_sc;
-    reg signed [3:0] cand_sr;
+    reg signed [4:0] cand_sr;
     reg [1:0] cand_dir;
 
     always @(*) begin
         cand_sc = {1'b0, cur_col};
-        cand_sr = {1'b0, cur_row};
+        cand_sr = {2'b00, cur_row};
         cand_dir = cur_dir;
 
         if (key_up) begin
-            cand_sr = {1'b0, cur_row} - 4'sd1;
+            cand_sr = {2'b00, cur_row} - 5'sd1;
         end else if (key_dn) begin
-            cand_sr = {1'b0, cur_row} + 4'sd1;
+            cand_sr = {2'b00, cur_row} + 5'sd1;
         end else if (key_lt) begin
             cand_sc = {1'b0, cur_col} - 5'sd1;
         end else if (key_rt) begin
@@ -133,7 +137,7 @@ module slave_game_fsm #(
     wire signed [4:0] own_cmin_s = {1'b0, OWN_COL_MIN};
     wire signed [4:0] own_cmax_s = {1'b0, OWN_COL_MAX};
     wire cand_bow_ok = (cand_sc >= own_cmin_s) && (cand_sc <= own_cmax_s) &&
-                       (cand_sr >= 4'sd0) && (cand_sr <= 4'sd7);
+                       (cand_sr >= 5'sd0) && (cand_sr <= 5'sd7);
 
     wire [1:0] cand_len_unused;
     wire cand_seg2_en;
@@ -215,6 +219,7 @@ module slave_game_fsm #(
     reg resync_need;
     reg resync_wait_sync;
     reg [1:0] fire_st;
+    reg [23:0] fire_to_cnt;
 
     assign fire_pending = (fire_st != FIRE_IDLE);
 
@@ -228,6 +233,7 @@ module slave_game_fsm #(
             resync_need <= 1'b0;
             resync_wait_sync <= 1'b0;
             fire_st <= FIRE_IDLE;
+            fire_to_cnt <= 24'd0;
 
             sel_ship <= SHIP_BB;
             local_ready <= 1'b0;
@@ -243,6 +249,7 @@ module slave_game_fsm #(
             local_ship_wcol <= 4'd0;
             local_ship_wrow <= 3'd0;
             local_ship_wdir <= DIR_E;
+            resync_clear_en <= 1'b0;
 
             place_err_pulse <= 1'b0;
         end else begin
@@ -250,21 +257,40 @@ module slave_game_fsm #(
             link_ok_d <= link_ok;
             tx_push <= 1'b0;
             local_ship_we <= 1'b0;
+            resync_clear_en <= 1'b0;
             place_err_pulse <= 1'b0;
 
-            // track link recovery and drop
+            // track link recovery, drop, and retry-exhaustion recovery
             if (!link_ok) begin
                 resync_need <= 1'b0;
                 resync_wait_sync <= 1'b0;
                 fire_st <= FIRE_IDLE;
+                fire_to_cnt <= 24'd0;
             end else if (link_rise) begin
                 resync_need <= 1'b1;
                 fire_st <= FIRE_IDLE;
+                fire_to_cnt <= 24'd0;
+            end else if (link_tx_fail) begin
+                // reliable tx exhausted retries while link_ok=1: unlock fire and resync with master
+                fire_st <= FIRE_IDLE;
+                fire_to_cnt <= 24'd0;
+                resync_need <= 1'b1;
+            end else if (fire_st != FIRE_IDLE) begin
+                if (fire_to_cnt >= (FIRE_TO - 1)) begin
+                    fire_st <= FIRE_IDLE;
+                    fire_to_cnt <= 24'd0;
+                    resync_need <= 1'b1;
+                end else begin
+                    fire_to_cnt <= fire_to_cnt + 24'd1;
+                end
+            end else begin
+                fire_to_cnt <= 24'd0;
             end
 
             // track shot resolution handshake
             if (rx_shot_valid && (rx_shot_shooter_p2 == IS_P2) && (fire_st == FIRE_WAIT_RES)) begin
                 fire_st <= FIRE_WAIT_SYNC;
+                fire_to_cnt <= 24'd0;
             end
 
             // track screen changes and resync completion on SYNC_STATE
@@ -299,13 +325,14 @@ module slave_game_fsm #(
                 end
             end
 
-            // priority 1: automatically send RESYNC_REQ on link recovery
+            // priority 1: automatically send RESYNC_REQ on link recovery or tx failure
             if (link_ok && (resync_need || link_rise) && !tx_full) begin
                 tx_push <= 1'b1;
                 tx_op <= OP_RESYNC_REQ;
                 tx_pay <= 40'd0;
                 resync_need <= 1'b0;
                 resync_wait_sync <= 1'b1;
+                resync_clear_en <= 1'b1;
             end else if (link_ok && !resync_need) begin
                 // priority 2: handle local ps/2 inputs (frozen whenever link_ok == 0)
                 case (screen)
@@ -362,6 +389,7 @@ module slave_game_fsm #(
                             tx_op <= OP_ACT_FIRE;
                             tx_pay <= `PACK_ACT_FIRE(aim_col, aim_row);
                             fire_st <= FIRE_WAIT_RES;
+                            fire_to_cnt <= 24'd0;
                         end
                     end
 
@@ -372,3 +400,5 @@ module slave_game_fsm #(
     end
 
 endmodule
+
+`default_nettype wire

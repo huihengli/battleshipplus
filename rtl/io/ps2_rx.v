@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  ps2_rx
 // author:  Kuku Dompreh (5707231), Huiheng (5697826)
@@ -125,3 +126,5 @@ module ps2_rx #(
     end
 
 endmodule
+
+`default_nettype wire

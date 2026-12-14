@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  lfsr_prng
 // author:  Antoine (5588504)
@@ -118,3 +119,5 @@ module lfsr_prng #(
     assign rand_sonar_p2_row = map_0_to_6(lfsr_reg[31:26]); // 0..6
 
 endmodule
+
+`default_nettype wire

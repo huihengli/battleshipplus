@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  baud_gen
 // author:  Kuku Dompreh (5707231)
@@ -45,3 +46,5 @@ module baud_gen #(
     end
 
 endmodule
+
+`default_nettype wire

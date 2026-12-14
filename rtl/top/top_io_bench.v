@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  top_io_bench
 // author:  Huiheng (5697826)
@@ -404,3 +405,5 @@ module top_io_bench #(
     );
 
 endmodule
+
+`default_nettype wire

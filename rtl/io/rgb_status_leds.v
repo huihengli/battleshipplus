@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  rgb_status_leds
 // author:  Kuku Dompreh (5707231), Huiheng (5697826)
@@ -115,3 +116,5 @@ module rgb_status_leds #(
     assign led17_b = pwm_on & col17[0];
 
 endmodule
+
+`default_nettype wire

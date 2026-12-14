@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  ship_geom
 // author:  Antoine (5588504)
@@ -31,9 +32,9 @@ module ship_geom (
 
     `include "game_defs.vh"
 
-    // signed coords avoid unsigned wraparound when expanding west or north
+    // 5-bit signed coords avoid overflow/wraparound in all directions
     reg signed [4:0] sc0, sc1, sc2;
-    reg signed [3:0] sr0, sr1, sr2;
+    reg signed [4:0] sr0, sr1, sr2;
 
     wire signed [4:0] col_min = owner_p2 ? 5'sd7 : 5'sd0;
     wire signed [4:0] col_max = owner_p2 ? 5'sd13 : 5'sd6;
@@ -53,7 +54,7 @@ module ship_geom (
         end
 
         sc0 = {1'b0, bow_col};
-        sr0 = {1'b0, bow_row};
+        sr0 = {2'b00, bow_row};
 
         case (dir)
             DIR_E: begin
@@ -65,8 +66,8 @@ module ship_geom (
             DIR_S: begin
                 sc1 = sc0;
                 sc2 = sc0;
-                sr1 = sr0 + 4'sd1;
-                sr2 = sr0 + 4'sd2;
+                sr1 = sr0 + 5'sd1;
+                sr2 = sr0 + 5'sd2;
             end
             DIR_W: begin
                 sc1 = sc0 - 5'sd1;
@@ -77,8 +78,8 @@ module ship_geom (
             DIR_N: begin
                 sc1 = sc0;
                 sc2 = sc0;
-                sr1 = sr0 - 4'sd1;
-                sr2 = sr0 - 4'sd2;
+                sr1 = sr0 - 5'sd1;
+                sr2 = sr0 - 5'sd2;
             end
             default: begin
                 sc1 = sc0;
@@ -89,9 +90,9 @@ module ship_geom (
         endcase
     end
 
-    wire seg0_ok = (sc0 >= col_min) && (sc0 <= col_max) && (sr0 >= 4'sd0) && (sr0 <= 4'sd7);
-    wire seg1_ok = (sc1 >= col_min) && (sc1 <= col_max) && (sr1 >= 4'sd0) && (sr1 <= 4'sd7);
-    wire seg2_ok = (sc2 >= col_min) && (sc2 <= col_max) && (sr2 >= 4'sd0) && (sr2 <= 4'sd7);
+    wire seg0_ok = (sc0 >= col_min) && (sc0 <= col_max) && (sr0 >= 5'sd0) && (sr0 <= 5'sd7);
+    wire seg1_ok = (sc1 >= col_min) && (sc1 <= col_max) && (sr1 >= 5'sd0) && (sr1 <= 5'sd7);
+    wire seg2_ok = (sc2 >= col_min) && (sc2 <= col_max) && (sr2 >= 5'sd0) && (sr2 <= 5'sd7);
 
     assign in_bounds = idx_valid && seg0_ok && seg1_ok && (!seg2_en || seg2_ok);
 
@@ -121,3 +122,5 @@ module ship_geom (
     end
 
 endmodule
+
+`default_nettype wire

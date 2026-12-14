@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  top_board_master
 // author:  Kuku Dompreh (5707231), Huiheng (5697826), Antoine (5588504)
@@ -116,6 +117,7 @@ module top_board_master #(
     wire [39:0] p1_pkt_tx_pay, p1_pkt_rx_pay;
     wire link_ok_p1;
     wire [7:0] link_err_p1;
+    wire p1_pkt_tx_fail_unused;
 
     sync_2ff u_sync_p1 (
         .clk(clk_100),
@@ -166,7 +168,8 @@ module top_board_master #(
         .pkt_rx_op(p1_pkt_rx_op),
         .pkt_rx_pay(p1_pkt_rx_pay),
         .link_ok(link_ok_p1),
-        .link_err_cnt(link_err_p1)
+        .link_err_cnt(link_err_p1),
+        .pkt_tx_fail(p1_pkt_tx_fail_unused)
     );
 
     // link 2 (p2)
@@ -178,6 +181,7 @@ module top_board_master #(
     wire [39:0] p2_pkt_tx_pay, p2_pkt_rx_pay;
     wire link_ok_p2;
     wire [7:0] link_err_p2;
+    wire p2_pkt_tx_fail_unused;
 
     sync_2ff u_sync_p2 (
         .clk(clk_100),
@@ -228,7 +232,8 @@ module top_board_master #(
         .pkt_rx_op(p2_pkt_rx_op),
         .pkt_rx_pay(p2_pkt_rx_pay),
         .link_ok(link_ok_p2),
-        .link_err_cnt(link_err_p2)
+        .link_err_cnt(link_err_p2),
+        .pkt_tx_fail(p2_pkt_tx_fail_unused)
     );
 
     // ps/2 keyboard, debounced pushbuttons, and spi accelerometer inputs
@@ -274,14 +279,26 @@ module top_board_master #(
     );
 
     wire [4:0] btn_p;
-    wire [4:0] btn_lvl_unused;
+    wire [4:0] btn_lvl;
     btn_debounce #(.DEBOUNCE_MAX(BTN_DB_MAX)) u_btns (
         .clk(clk_100),
         .rst_n(rst_100_n),
         .btn_raw({btn_c, btn_r, btn_l, btn_d, btn_u}),
         .btn_pulse(btn_p),
-        .btn_level(btn_lvl_unused)
+        .btn_level(btn_lvl)
     );
+
+    // simultaneous BTNL + BTNR press provides keyboardless soft-reset (Esc) on master
+    wire btn_esc_now = btn_lvl[2] && btn_lvl[3];
+    reg btn_esc_prev;
+    always @(posedge clk_100) begin
+        if (!rst_100_n) begin
+            btn_esc_prev <= 1'b0;
+        end else begin
+            btn_esc_prev <= btn_esc_now;
+        end
+    end
+    wire btn_esc_pulse = btn_esc_now && !btn_esc_prev;
 
     wire signed [7:0] acl_x, acl_y, acl_z;
     wire acl_valid_unused;
@@ -329,7 +346,7 @@ module top_board_master #(
     wire m_key_mode = ps2_mode | ps2_lt | ps2_rt | btn_p[2] | btn_p[3] | tilt_lt | tilt_rt;
     wire m_key_slot0 = ps2_sel1 | btn_p[0] | (shake_pulse && (slot0 != SKILL_EMPTY));
     wire m_key_slot1 = ps2_sel2 | btn_p[1] | (shake_pulse && (slot0 == SKILL_EMPTY) && (slot1 != SKILL_EMPTY));
-    wire m_key_esc = ps2_esc;
+    wire m_key_esc = ps2_esc | btn_esc_pulse;
 
     // 2-board test mode (sw[4]=1): internal auto-P2 bot lets Master + P1 play full matches
     // without Board 2; sw[4]=0 leaves normal 3-board mode 100% untouched
@@ -633,3 +650,5 @@ module top_board_master #(
     assign led[15:12] = link_err_p2[3:0];
 
 endmodule
+
+`default_nettype wire

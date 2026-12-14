@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  uart_rx
 // author:  Kuku Dompreh (5707231)
@@ -112,3 +113,5 @@ module uart_rx (
     end
 
 endmodule
+
+`default_nettype wire

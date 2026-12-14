@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  clk_gen_vga
 // author:  Kuku Dompreh (5707231), Huiheng (5697826)
@@ -100,3 +101,5 @@ module clk_gen_vga (
     assign rst_25_n = rst_25_sync[1];
 
 endmodule
+
+`default_nettype wire

@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  vga_renderer
 // author:  Huiheng (5697826)
@@ -101,6 +102,8 @@ module vga_renderer #(
     reg r_local_ready;
     reg [3:0] r_aim_col;
     reg [2:0] r_aim_row;
+    reg [9:0] smooth_aim_x;
+    reg [9:0] smooth_aim_y;
     reg r_banner_active;
     reg [1:0] r_banner_skill;
     reg r_link_ok_p1, r_link_ok_p2;
@@ -108,6 +111,8 @@ module vga_renderer #(
     reg r_place_err_flash, r_hit_flash;
 
     wire in_vblank = (pix_y >= 10'd480);
+    wire [9:0] aim_tgt_x = 10'd96 + {1'b0, aim_col, 5'b00000};
+    wire [9:0] aim_tgt_y = 10'd116 + {2'b00, aim_row, 5'b00000};
 
     always @(posedge clk_pix) begin
         if (!rst_n) begin
@@ -145,6 +150,8 @@ module vga_renderer #(
             r_local_ready <= 1'b0;
             r_aim_col <= 4'd10;
             r_aim_row <= 3'd3;
+            smooth_aim_x <= 10'd416; // 96 + 10*32
+            smooth_aim_y <= 10'd212; // 116 + 3*32
             r_banner_active <= 1'b0;
             r_banner_skill <= LAST_SHOVE;
             r_link_ok_p1 <= 1'b0;
@@ -157,9 +164,35 @@ module vga_renderer #(
             vblank_prev <= in_vblank;
             if (in_vblank && !vblank_prev) begin
                 anim_frame <= anim_frame + 8'd1;
+
+                // smooth 60 Hz pixel-interpolated reticle glide (8 px/frame across 32 px tiles)
+                if (!snap_init || (screen != SCR_BATTLE)) begin
+                    smooth_aim_x <= aim_tgt_x;
+                    smooth_aim_y <= aim_tgt_y;
+                end else begin
+                    if (smooth_aim_x + 10'd8 <= aim_tgt_x) begin
+                        smooth_aim_x <= smooth_aim_x + 10'd8;
+                    end else if (smooth_aim_x >= aim_tgt_x + 10'd8) begin
+                        smooth_aim_x <= smooth_aim_x - 10'd8;
+                    end else begin
+                        smooth_aim_x <= aim_tgt_x;
+                    end
+
+                    if (smooth_aim_y + 10'd8 <= aim_tgt_y) begin
+                        smooth_aim_y <= smooth_aim_y + 10'd8;
+                    end else if (smooth_aim_y >= aim_tgt_y + 10'd8) begin
+                        smooth_aim_y <= smooth_aim_y - 10'd8;
+                    end else begin
+                        smooth_aim_y <= aim_tgt_y;
+                    end
+                end
             end
 
             if (!snap_init || in_vblank) begin
+                if (!snap_init) begin
+                    smooth_aim_x <= aim_tgt_x;
+                    smooth_aim_y <= aim_tgt_y;
+                end
                 snap_init <= 1'b1;
                 r_ships_flat <= ships_flat;
                 r_ships_alive <= ships_alive;
@@ -471,11 +504,14 @@ module vga_renderer #(
 
     wire my_turn_now = (IS_P2 && (r_turn == TURN_P2)) || (!IS_P2 && (r_turn == TURN_P1));
     wire on_aim_tile = !VIEW_MASTER && (r_screen == SCR_BATTLE) && in_grid &&
-                       (tile_col == r_aim_col) && (tile_row == r_aim_row);
+                       (pix_x >= smooth_aim_x) && (pix_x < (smooth_aim_x + 10'd32)) &&
+                       (pix_y >= smooth_aim_y) && (pix_y < (smooth_aim_y + 10'd32));
+    wire [4:0] aim_lx = pix_x - smooth_aim_x;
+    wire [4:0] aim_ly = pix_y - smooth_aim_y;
     wire aim_border = on_aim_tile && (
-                      (loc_x <= 5'd1) || (loc_x >= 5'd30) || (loc_y <= 5'd1) || (loc_y >= 5'd30) ||
-                      ((loc_x == 5'd15 || loc_x == 5'd16) && (loc_y <= 5'd5 || loc_y >= 5'd26)) ||
-                      ((loc_y == 5'd15 || loc_y == 5'd16) && (loc_x <= 5'd5 || loc_x >= 5'd26)));
+                      (aim_lx <= 5'd1) || (aim_lx >= 5'd30) || (aim_ly <= 5'd1) || (aim_ly >= 5'd30) ||
+                      ((aim_lx == 5'd15 || aim_lx == 5'd16) && (aim_ly <= 5'd5 || aim_ly >= 5'd26)) ||
+                      ((aim_ly == 5'd15 || aim_ly == 5'd16) && (aim_lx <= 5'd5 || aim_lx >= 5'd26)));
 
     // 2x2 sonar overlays and animated sweep line
     wire snr_p1_en = (r_screen != SCR_MENU) && (r_sonar_ttl > 2'd0) && r_snr_p1_v && (VIEW_MASTER || !IS_P2);
@@ -777,7 +813,7 @@ module vga_renderer #(
                 if (bd_vic_card) begin
                     rgb_comb = anim_frame[4] ? COL_WHITE :
                                ((r_winner == WIN_P1) ? COL_THEME_P1 :
-                               ((r_winner == WIN_P2) ? COL_THEME_P2 : COL_AMBER));
+                               ((r_winner == WIN_P2) ? COL_THEME_P2 : COL_THEME_M));
                 end else if (on_vic_hr) begin
                     rgb_comb = COL_BORDER_UI;
                 end
@@ -882,3 +918,5 @@ module vga_renderer #(
     end
 
 endmodule
+
+`default_nettype wire

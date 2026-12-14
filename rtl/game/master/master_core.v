@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  master_core
 // author:  Antoine (5588504), Huiheng (5697826)
@@ -478,3 +479,5 @@ module master_core #(
     );
 
 endmodule
+
+`default_nettype wire

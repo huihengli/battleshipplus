@@ -108,6 +108,9 @@ set_property -dict { PACKAGE_PIN N16   IOSTANDARD LVCMOS33 } [get_ports { led17_
 set_property -dict { PACKAGE_PIN R11   IOSTANDARD LVCMOS33 } [get_ports { led17_g }];
 set_property -dict { PACKAGE_PIN G14   IOSTANDARD LVCMOS33 } [get_ports { led17_b }];
 
+## Pack registered VGA outputs into IOB flip-flops for zero inter-pin DAC skew
+set_property IOB TRUE [get_ports { vga_r[*] vga_g[*] vga_b[*] vga_hs vga_vs }];
+
 ## Asynchronous I/O timing exceptions (all async inputs are 2-FF synchronized in RTL;
 ## internal clk_100 and clk_25 domains remain fully constrained via MMCME2_BASE)
 set_false_path -from [get_ports { rst_n sw[*] btn_u btn_d btn_l btn_r btn_c ps2_clk ps2_data acl_miso uart_rx }];

@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  ship_overlap
 // author:  Antoine (5588504)
@@ -40,3 +41,5 @@ module ship_overlap (
     assign overlap = m00 | m01 | m02 | m10 | m11 | m12 | m20 | m21 | m22;
 
 endmodule
+
+`default_nettype wire

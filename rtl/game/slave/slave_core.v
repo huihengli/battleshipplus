@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  slave_core
 // author:  Antoine (5588504), Huiheng (5697826)
@@ -8,7 +9,8 @@
 module slave_core #(
     parameter [0:0] IS_P2 = 1'b0,
     parameter integer KA_PERIOD = 20_000_000, // 200 ms keepalive at 100 MHz
-    parameter integer BANNER_CYCLES = 300_000_000 // 3.0 s event banner hold at 100 MHz
+    parameter integer BANNER_CYCLES = 300_000_000, // 3.0 s event banner hold at 100 MHz
+    parameter integer FIRE_TO = 15_000_000 // 150 ms failsafe timeout on fire handshake
 )(
     input wire clk,
     input wire rst_n,
@@ -34,6 +36,7 @@ module slave_core #(
     input wire [7:0] link_rx_op,
     input wire [39:0] link_rx_pay,
     input wire link_ok,
+    input wire link_tx_fail,
 
     // read-only private view bus for vga renderer and debug
     output wire [35:0] own_ships_flat,
@@ -129,6 +132,7 @@ module slave_core #(
     wire [3:0] local_ship_wcol;
     wire [2:0] local_ship_wrow;
     wire [1:0] local_ship_wdir;
+    wire resync_clear_en;
 
     wire [5:0] own_ships_hp_flat_unused;
     wire [62:0] own_ships_seg_flat;
@@ -211,6 +215,7 @@ module slave_core #(
         .local_ship_wcol(local_ship_wcol),
         .local_ship_wrow(local_ship_wrow),
         .local_ship_wdir(local_ship_wdir),
+        .resync_clear_en(resync_clear_en),
         .rx_sync_valid(rx_sync_valid),
         .rx_screen(rx_screen),
         .rx_turn(rx_turn),
@@ -291,11 +296,13 @@ module slave_core #(
     );
 
     slave_game_fsm #(
-        .IS_P2(IS_P2)
+        .IS_P2(IS_P2),
+        .FIRE_TO(FIRE_TO)
     ) u_fsm (
         .clk(clk),
         .rst_n(rst_n),
         .link_ok(link_ok),
+        .link_tx_fail(link_tx_fail),
         .key_up(key_up),
         .key_dn(key_dn),
         .key_lt(key_lt),
@@ -326,6 +333,7 @@ module slave_core #(
         .local_ship_wcol(local_ship_wcol),
         .local_ship_wrow(local_ship_wrow),
         .local_ship_wdir(local_ship_wdir),
+        .resync_clear_en(resync_clear_en),
         .sel_ship(sel_ship),
         .local_ready(local_ready),
         .aim_col(aim_col),
@@ -335,3 +343,5 @@ module slave_core #(
     );
 
 endmodule
+
+`default_nettype wire

@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  btn_debounce
 // author:  Kuku Dompreh (5707231)
@@ -53,3 +54,5 @@ module btn_debounce #(
     end
 
 endmodule
+
+`default_nettype wire

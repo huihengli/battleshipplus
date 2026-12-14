@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  sync_2ff
 // author:  Kuku Dompreh (5707231)
@@ -28,3 +29,5 @@ module sync_2ff (
     assign sync_out = sync_stage;
 
 endmodule
+
+`default_nettype wire

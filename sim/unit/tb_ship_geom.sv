@@ -122,12 +122,12 @@ module tb_ship_geom;
             end
 
             // SYNC_STATE round-trip
-            p = `PACK_SYNC_STATE(SCR_BATTLE, TURN_P2, WIN_DRAW, 1'b1, 1'b0,
+            p = `PACK_SYNC_STATE(SCR_BATTLE, TURN_P2, WIN_P3, 1'b1, 1'b0,
                                  4'd9, 1'b1, 1'b1, 1'b0, 1'b1,
                                  2'd2, 3'd5, 3'd6,
                                  SKILL_SONAR, SKILL_RECOVERY, LAST_FREEZE, 4'hA);
             if (`SYNC_SCREEN(p) !== SCR_BATTLE || `SYNC_TURN(p) !== TURN_P2 ||
-                `SYNC_WINNER(p) !== WIN_DRAW || `SYNC_FREEZE_P1(p) !== 1'b1 ||
+                `SYNC_WINNER(p) !== WIN_P3 || `SYNC_FREEZE_P1(p) !== 1'b1 ||
                 `SYNC_FREEZE_P2(p) !== 1'b0 || `SYNC_ROUNDS_LEFT(p) !== 4'd9 ||
                 `SYNC_ROUND_LIM_EN(p) !== 1'b1 || `SYNC_P1_READY(p) !== 1'b1 ||
                 `SYNC_P2_READY(p) !== 1'b0 || `SYNC_CHARGE_CNT(p) !== 1'b1 ||

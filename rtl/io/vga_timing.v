@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  vga_timing
 // author:  Huiheng (5697826)
@@ -55,3 +56,5 @@ module vga_timing (
     assign frame_tick = (pix_x == 10'd0) && (pix_y == V_VIS);
 
 endmodule
+
+`default_nettype wire

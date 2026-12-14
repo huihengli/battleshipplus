@@ -50,7 +50,7 @@ localparam [1:0] TURN_P2 = 2'd2;
 localparam [1:0] WIN_NONE = 2'd0;
 localparam [1:0] WIN_P1 = 2'd1;
 localparam [1:0] WIN_P2 = 2'd2;
-localparam [1:0] WIN_DRAW = 2'd3;
+localparam [1:0] WIN_P3 = 2'd3; // board 3 (master) wins by prolonging timed match to 0 rounds
 
 // shot resolution result (result[1:0])
 localparam [1:0] SHOT_MISS = 2'd0;

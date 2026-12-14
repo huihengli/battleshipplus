@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  audio_sfx
 // author:  Huiheng (5697826), Antoine (5588504)
@@ -6,7 +7,8 @@
 //          plays short tone and lfsr noise effects on 1-cycle gameplay trigger pulses
 
 module audio_sfx #(
-    parameter integer TICK_DIV = 100_000 // 1 ms tick at 100 MHz
+    parameter integer TICK_DIV = 100_000, // 1 ms tick at 100 MHz
+    parameter integer NOISE_DIV = 5_000 // ~20 kHz lfsr shift rate for audible explosion noise
 )(
     input wire clk,
     input wire rst_n,
@@ -51,6 +53,7 @@ module audio_sfx #(
     reg [9:0] ms_elapsed;
     reg [19:0] tone_cnt;
     reg tone_sq;
+    reg [12:0] noise_div;
     reg [15:0] noise_lfsr;
 
     // select active tone half-period and noise mixing
@@ -132,10 +135,16 @@ module audio_sfx #(
             ms_elapsed <= 10'd0;
             tone_cnt <= 20'd0;
             tone_sq <= 1'b0;
+            noise_div <= 13'd0;
             noise_lfsr <= 16'hBEEF;
         end else begin
-            // free-running 16-bit lfsr for explosion noise
-            noise_lfsr <= {noise_lfsr[14:0], noise_lfsr[15] ^ noise_lfsr[13] ^ noise_lfsr[12] ^ noise_lfsr[10]};
+            // prescaled 16-bit lfsr (~20 kHz) so explosion noise stays inside the audio lpf band
+            if (noise_div >= (NOISE_DIV - 1)) begin
+                noise_div <= 13'd0;
+                noise_lfsr <= {noise_lfsr[14:0], noise_lfsr[15] ^ noise_lfsr[13] ^ noise_lfsr[12] ^ noise_lfsr[10]};
+            end else begin
+                noise_div <= noise_div + 13'd1;
+            end
 
             // priority trigger (bigger game events preempt clicks)
             if (sfx_win) begin
@@ -207,3 +216,5 @@ module audio_sfx #(
     assign aud_pwm = (audio_en && (active_id != ID_NONE) && raw_wave) ? 1'bz : 1'b0;
 
 endmodule
+
+`default_nettype wire

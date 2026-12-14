@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  font_5x7
 // author:  Huiheng (5697826)
@@ -496,3 +497,5 @@ module font_5x7 (
     assign pixel = (col <= 3'd4) ? row_bits[3'd4 - col] : 1'b0;
 
 endmodule
+
+`default_nettype wire

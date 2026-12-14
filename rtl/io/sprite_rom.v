@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  sprite_rom
 // author:  Huiheng (5697826), Antoine (5588504)
@@ -58,3 +59,5 @@ module sprite_rom (
     assign px_idx = row_data[bit_pos +: 2];
 
 endmodule
+
+`default_nettype wire

@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  top_loopback_test
 // author:  Kuku Dompreh (5707231)
@@ -26,6 +27,29 @@ module top_loopback_test #(
     wire rx_valid;
     wire rx_frame_err;
 
+    // 2-ff async-assert, sync-deassert reset and switch synchronisers
+    (* ASYNC_REG = "TRUE" *) reg [1:0] rst_sync;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            rst_sync <= 2'b00;
+        end else begin
+            rst_sync <= {rst_sync[0], 1'b1};
+        end
+    end
+    wire rst_sync_n = rst_sync[1];
+
+    (* ASYNC_REG = "TRUE" *) reg [7:0] sw_meta;
+    (* ASYNC_REG = "TRUE" *) reg [7:0] sw_sync;
+    always @(posedge clk) begin
+        if (!rst_sync_n) begin
+            sw_meta <= 8'd0;
+            sw_sync <= 8'd0;
+        end else begin
+            sw_meta <= sw;
+            sw_sync <= sw_meta;
+        end
+    end
+
     // 2-flop sync and debounce signals for btnc
     (* ASYNC_REG = "TRUE" *) reg btn_meta;
     (* ASYNC_REG = "TRUE" *) reg btn_sync;
@@ -42,7 +66,7 @@ module top_loopback_test #(
 
     // button synchroniser and debounce counter
     always @(posedge clk) begin
-        if (!rst_n) begin
+        if (!rst_sync_n) begin
             btn_meta <= 1'b0;
             btn_sync <= 1'b0;
             db_cnt <= 20'd0;
@@ -71,24 +95,24 @@ module top_loopback_test #(
 
     baud_gen u_baud (
         .clk(clk),
-        .rst_n(rst_n),
+        .rst_n(rst_sync_n),
         .rx_tick(rx_tick),
         .tx_tick(tx_tick)
     );
 
     sync_2ff u_sync_rx (
         .clk(clk),
-        .rst_n(rst_n),
+        .rst_n(rst_sync_n),
         .async_in(uart_rx),
         .sync_out(rx_sync)
     );
 
     uart_tx u_tx (
         .clk(clk),
-        .rst_n(rst_n),
+        .rst_n(rst_sync_n),
         .tx_tick(tx_tick),
         .tx_start(tx_start),
-        .tx_data(sw),
+        .tx_data(sw_sync),
         .tx_busy(tx_busy),
         .tx_done(tx_done),
         .uart_tx(uart_tx)
@@ -96,7 +120,7 @@ module top_loopback_test #(
 
     uart_rx u_rx (
         .clk(clk),
-        .rst_n(rst_n),
+        .rst_n(rst_sync_n),
         .rx_tick(rx_tick),
         .rx_sync(rx_sync),
         .rx_data(rx_data),
@@ -106,7 +130,7 @@ module top_loopback_test #(
 
     // hold last received byte and error flag so they're visible on leds
     always @(posedge clk) begin
-        if (!rst_n) begin
+        if (!rst_sync_n) begin
             rx_byte_reg <= 8'd0;
             rx_cnt <= 4'd0;
             rx_seen <= 1'b0;
@@ -131,3 +155,5 @@ module top_loopback_test #(
     assign led[15:12] = rx_cnt; // wraps every 16 bytes
 
 endmodule
+
+`default_nettype wire

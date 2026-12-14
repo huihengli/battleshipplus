@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  master_skills
 // author:  Antoine (5588504)
@@ -236,29 +237,32 @@ module master_skills (
     wire [2:0] cand_gidx = cur_p2 ? ({1'b0, cand_idx} + 3'd3) : {1'b0, cand_idx};
     wire cand_alive = ships_alive[cand_gidx];
 
+    wire [3:0] cand_sc_base = ships_flat[cand_gidx*12 + 8 +: 4];
+    wire [2:0] cand_sr_base = ships_flat[cand_gidx*12 + 5 +: 3];
+
     reg signed [4:0] cand_sc;
-    reg signed [3:0] cand_sr;
+    reg signed [4:0] cand_sr;
     always @(*) begin
         case (cand_mdir)
             DIR_E: begin
-                cand_sc = {1'b0, sc[cand_gidx]} + 5'sd1;
-                cand_sr = {1'b0, sr[cand_gidx]};
+                cand_sc = {1'b0, cand_sc_base} + 5'sd1;
+                cand_sr = {2'b00, cand_sr_base};
             end
             DIR_S: begin
-                cand_sc = {1'b0, sc[cand_gidx]};
-                cand_sr = {1'b0, sr[cand_gidx]} + 4'sd1;
+                cand_sc = {1'b0, cand_sc_base};
+                cand_sr = {2'b00, cand_sr_base} + 5'sd1;
             end
             DIR_W: begin
-                cand_sc = {1'b0, sc[cand_gidx]} - 5'sd1;
-                cand_sr = {1'b0, sr[cand_gidx]};
+                cand_sc = {1'b0, cand_sc_base} - 5'sd1;
+                cand_sr = {2'b00, cand_sr_base};
             end
             DIR_N: begin
-                cand_sc = {1'b0, sc[cand_gidx]};
-                cand_sr = {1'b0, sr[cand_gidx]} - 4'sd1;
+                cand_sc = {1'b0, cand_sc_base};
+                cand_sr = {2'b00, cand_sr_base} - 5'sd1;
             end
             default: begin
-                cand_sc = {1'b0, sc[cand_gidx]};
-                cand_sr = {1'b0, sr[cand_gidx]};
+                cand_sc = {1'b0, cand_sc_base};
+                cand_sr = {2'b00, cand_sr_base};
             end
         endcase
     end
@@ -275,7 +279,7 @@ module master_skills (
     reg [1:0] p_cand_idx;
     reg p_cand_alive;
     reg signed [4:0] p_cand_sc;
-    reg signed [3:0] p_cand_sr;
+    reg signed [4:0] p_cand_sr;
     reg [1:0] p_cand_dir;
     reg [2:0] p_cand_hm;
     reg [2:0] p_oth_a_gidx, p_oth_b_gidx;
@@ -283,7 +287,7 @@ module master_skills (
 
     // stage 2: bounds + geometry + overlap checks (purely from registered candidate)
     wire bow_in_grid = (p_cand_sc >= 5'sd0) && (p_cand_sc <= 5'sd13) &&
-                       (p_cand_sr >= 4'sd0) && (p_cand_sr <= 4'sd7);
+                       (p_cand_sr >= 5'sd0) && (p_cand_sr <= 5'sd7);
 
     wire [1:0] shv_len_unused;
     wire shv_seg2_en;
@@ -371,7 +375,7 @@ module master_skills (
             p_cand_idx <= 2'd0;
             p_cand_alive <= 1'b0;
             p_cand_sc <= 5'sd0;
-            p_cand_sr <= 4'sd0;
+            p_cand_sr <= 5'sd0;
             p_cand_dir <= 2'd0;
             p_cand_hm <= 3'd0;
             p_oth_a_gidx <= 3'd0;
@@ -568,3 +572,5 @@ module master_skills (
     end
 
 endmodule
+
+`default_nettype wire

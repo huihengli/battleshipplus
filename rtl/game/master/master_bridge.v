@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  master_bridge
 // author:  Huiheng (5697826), Kuku Dompreh (5707231)
@@ -258,3 +259,5 @@ module master_bridge #(
     end
 
 endmodule
+
+`default_nettype wire

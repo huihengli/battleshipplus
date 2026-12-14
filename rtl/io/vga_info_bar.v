@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  vga_info_bar
 // author:  Huiheng (5697826), Antoine (5588504)
@@ -437,7 +438,7 @@ module vga_info_bar #(
                 end else if ((c8 >= 7'd42) && (c8 <= 7'd66)) begin
                     txt_color = r_easter_egg ? COL_AMBER : COL_GRAY;
                     if (r_easter_egg) begin
-                        // "WARWICK ES2E3 - SPI+PWM"
+                        // "WARWICK ES2E3 SPI+PWM"
                         case (c8)
                             7'd42: txt_char = "W"; 7'd43: txt_char = "A"; 7'd44: txt_char = "R"; 7'd45: txt_char = "W";
                             7'd46: txt_char = "I"; 7'd47: txt_char = "C"; 7'd48: txt_char = "K"; 7'd50: txt_char = "E";
@@ -526,16 +527,19 @@ module vga_info_bar #(
                         end
                     end
                     default: begin
-                        txt_color = COL_AMBER;
-                        if (r_winner == WIN_DRAW) begin
+                        if (r_winner == WIN_P3) begin
+                            txt_color = COL_THEME_M;
+                            // "WINNER: P3 MASTER!"
                             case (c8)
-                                7'd47: txt_char = "R"; 7'd48: txt_char = "E"; 7'd49: txt_char = "S";
-                                7'd50: txt_char = "U"; 7'd51: txt_char = "L"; 7'd52: txt_char = "T";
-                                7'd53: txt_char = ":"; 7'd55: txt_char = "D"; 7'd56: txt_char = "R";
-                                7'd57: txt_char = "A"; 7'd58: txt_char = "W"; 7'd59: txt_char = "!";
-                                default: txt_char = " ";
+                                7'd45: txt_char = "W"; 7'd46: txt_char = "I"; 7'd47: txt_char = "N";
+                                7'd48: txt_char = "N"; 7'd49: txt_char = "E"; 7'd50: txt_char = "R";
+                                7'd51: txt_char = ":"; 7'd53: txt_char = "P"; 7'd54: txt_char = "3";
+                                7'd56: txt_char = "M"; 7'd57: txt_char = "A"; 7'd58: txt_char = "S";
+                                7'd59: txt_char = "T"; 7'd60: txt_char = "E"; 7'd61: txt_char = "R";
+                                7'd62: txt_char = "!"; default: txt_char = " ";
                             endcase
                         end else begin
+                            txt_color = COL_AMBER;
                             case (c8)
                                 7'd46: txt_char = "W"; 7'd47: txt_char = "I"; 7'd48: txt_char = "N";
                                 7'd49: txt_char = "N"; 7'd50: txt_char = "E"; 7'd51: txt_char = "R";
@@ -553,3 +557,5 @@ module vga_info_bar #(
     end
 
 endmodule
+
+`default_nettype wire

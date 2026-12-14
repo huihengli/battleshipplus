@@ -44,5 +44,10 @@ set_property -dict { PACKAGE_PIN C17   IOSTANDARD LVCMOS33 } [get_ports { uart_t
 set_property -dict { PACKAGE_PIN D18   IOSTANDARD LVCMOS33 } [get_ports { uart_rx }];
 
 set_property PULLUP TRUE [get_ports { uart_rx }];
+
+## Asynchronous I/O timing exceptions (all async inputs are 2-FF synchronized in RTL)
+set_false_path -from [get_ports { rst_n btn_c sw[*] uart_rx }];
+set_false_path -to   [get_ports { led[*] uart_tx }];
+
 set_property CFGBVS VCCO [current_design];
 set_property CONFIG_VOLTAGE 3.3 [current_design];

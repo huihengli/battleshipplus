@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  slave_bridge
 // author:  Huiheng (5697826), Kuku Dompreh (5707231)
@@ -301,3 +302,5 @@ module slave_bridge #(
     end
 
 endmodule
+
+`default_nettype wire

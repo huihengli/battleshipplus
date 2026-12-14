@@ -1,4 +1,5 @@
 `timescale 1ns / 1ps
+`default_nettype none
 
 // module:  slave_view
 // author:  Huiheng (5697826), Antoine (5588504)
@@ -12,12 +13,13 @@ module slave_view #(
     input wire clk,
     input wire rst_n,
 
-    // local placement update port from slave_game_fsm
+    // local placement update port and resync-clear strobe from slave_game_fsm
     input wire local_ship_we,
     input wire [1:0] local_ship_widx,
     input wire [3:0] local_ship_wcol,
     input wire [2:0] local_ship_wrow,
     input wire [1:0] local_ship_wdir,
+    input wire resync_clear_en,
 
     // decoded SYNC_STATE inputs from slave_bridge
     input wire rx_sync_valid,
@@ -260,6 +262,11 @@ module slave_view #(
                 end
             end
 
+            // clear stale enemy reveal flags when starting a resync burst (master re-sends active reveals)
+            if (resync_clear_en) begin
+                enemy_ships_revealed <= 3'b000;
+            end
+
             // local placement write (lower priority than master SHIP_SYNC below)
             if (local_ship_we && (local_ship_widx <= 2'd2)) begin
                 own_col[local_ship_widx] <= local_ship_wcol;
@@ -375,3 +382,5 @@ module slave_view #(
     end
 
 endmodule
+
+`default_nettype wire

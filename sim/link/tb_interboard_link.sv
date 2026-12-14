@@ -123,7 +123,7 @@ module tb_interboard_link;
         .rx_data(m_p1_u_rx_data), .rx_valid(m_p1_u_rx_valid), .rx_frame_err(m_p1_u_rx_ferr),
         .pkt_tx_req(m_p1_tx_req), .pkt_tx_op(m_p1_tx_op), .pkt_tx_pay(m_p1_tx_pay), .pkt_tx_busy(m_p1_tx_busy),
         .pkt_rx_valid(m_p1_rx_valid), .pkt_rx_op(m_p1_rx_op), .pkt_rx_pay(m_p1_rx_pay),
-        .link_ok(m_p1_link_ok), .link_err_cnt(m_p1_err_cnt)
+        .link_ok(m_p1_link_ok), .link_err_cnt(m_p1_err_cnt), .pkt_tx_fail()
     );
 
     // master port 2 (connects to slave 2)
@@ -156,7 +156,7 @@ module tb_interboard_link;
         .rx_data(m_p2_u_rx_data), .rx_valid(m_p2_u_rx_valid), .rx_frame_err(m_p2_u_rx_ferr),
         .pkt_tx_req(m_p2_tx_req), .pkt_tx_op(m_p2_tx_op), .pkt_tx_pay(m_p2_tx_pay), .pkt_tx_busy(m_p2_tx_busy),
         .pkt_rx_valid(m_p2_rx_valid), .pkt_rx_op(m_p2_rx_op), .pkt_rx_pay(m_p2_rx_pay),
-        .link_ok(m_p2_link_ok), .link_err_cnt(m_p2_err_cnt)
+        .link_ok(m_p2_link_ok), .link_err_cnt(m_p2_err_cnt), .pkt_tx_fail()
     );
 
     // board 1: slave 1
@@ -195,7 +195,7 @@ module tb_interboard_link;
         .rx_data(s1_u_rx_data), .rx_valid(s1_u_rx_valid), .rx_frame_err(s1_u_rx_ferr),
         .pkt_tx_req(s1_tx_req), .pkt_tx_op(s1_tx_op), .pkt_tx_pay(s1_tx_pay), .pkt_tx_busy(s1_tx_busy),
         .pkt_rx_valid(s1_rx_valid), .pkt_rx_op(s1_rx_op), .pkt_rx_pay(s1_rx_pay),
-        .link_ok(s1_link_ok), .link_err_cnt(s1_err_cnt)
+        .link_ok(s1_link_ok), .link_err_cnt(s1_err_cnt), .pkt_tx_fail()
     );
 
     // board 2: slave 2
@@ -234,7 +234,7 @@ module tb_interboard_link;
         .rx_data(s2_u_rx_data), .rx_valid(s2_u_rx_valid), .rx_frame_err(s2_u_rx_ferr),
         .pkt_tx_req(s2_tx_req), .pkt_tx_op(s2_tx_op), .pkt_tx_pay(s2_tx_pay), .pkt_tx_busy(s2_tx_busy),
         .pkt_rx_valid(s2_rx_valid), .pkt_rx_op(s2_rx_op), .pkt_rx_pay(s2_rx_pay),
-        .link_ok(s2_link_ok), .link_err_cnt(s2_err_cnt)
+        .link_ok(s2_link_ok), .link_err_cnt(s2_err_cnt), .pkt_tx_fail()
     );
 
     // rx monitors (count packets and remember last opcode/payload on each port)
